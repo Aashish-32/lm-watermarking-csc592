@@ -497,14 +497,17 @@ def tokenize_for_generation(
     return example
 
 
-def collate_batch(input_ids: list, collator: DataCollatorWithPadding = None):
+def collate_batch(input_ids: list, collator: DataCollatorWithPadding = None, return_attention_mask=False):
     """collate batch of input_ids into a padded batch of tensors"""
     assert (
         input_ids[0].shape[0] == 1 and input_ids[0].shape[1] > 0
     ), "expecting batch dimension of each tensor to be 1"
     # remove batch dimension for each tensor
     input_ids = [x.squeeze(0) for x in input_ids]
-    return collator({"input_ids": input_ids})["input_ids"]
+    batch = collator({"input_ids": input_ids})
+    if return_attention_mask:
+        return batch["input_ids"], batch["attention_mask"]
+    return batch["input_ids"]
 
 
 def generate(
@@ -517,16 +520,28 @@ def generate(
     device=None,
     args=None,
 ):
-    input_ids = collate_batch(input_ids=examples["input_ids"], collator=data_collator).to(device)
+    # Pass the attention mask explicitly. The original code passed only input_ids and let
+    # Hugging Face guess the mask from the pad token. That works for OPT (pad != eos), but
+    # Llama-3 has no pad token, so we pad with EOS; without a mask the model would then read
+    # the left padding as real text and generate garbage. For OPT the mask is the same one
+    # Hugging Face inferred before, so Phase 1 results are unaffected.
+    input_ids, attention_mask = collate_batch(
+        input_ids=examples["input_ids"], collator=data_collator, return_attention_mask=True
+    )
+    input_ids, attention_mask = input_ids.to(device), attention_mask.to(device)
 
     with torch.no_grad():
         if args.generation_seed is not None:
             torch.manual_seed(args.generation_seed)
-        output_without_watermark = generate_without_watermark(input_ids=input_ids)
+        output_without_watermark = generate_without_watermark(
+            input_ids=input_ids, attention_mask=attention_mask
+        )
 
         if args.generation_seed is not None:
             torch.manual_seed(args.generation_seed)
-        output_with_watermark = generate_with_watermark(input_ids=input_ids)
+        output_with_watermark = generate_with_watermark(
+            input_ids=input_ids, attention_mask=attention_mask
+        )
 
     if args.is_decoder_only_model:
         # need to isolate the newly generated tokens

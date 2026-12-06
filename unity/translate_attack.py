@@ -59,8 +59,11 @@ class Translator:
         for i in range(0, len(sentences), batch_size):
             batch = self.tok(sentences[i : i + batch_size], return_tensors="pt", padding=True,
                              truncation=True, max_length=512).to(self.device)
-            # greedy decoding: the attack should be deterministic and reproducible
-            gen = self.model.generate(**batch, num_beams=1, do_sample=False, max_new_tokens=512)
+            # greedy decoding: the attack should be deterministic and reproducible.
+            # Cap the output at ~2x the input length: on odd input, MarianMT can otherwise loop
+            # ("small small small ...") until it hits the 512-token limit.
+            cap = min(512, 2 * int(batch["attention_mask"].sum(dim=1).max()) + 10)
+            gen = self.model.generate(**batch, num_beams=1, do_sample=False, max_new_tokens=cap)
             out.extend(self.tok.batch_decode(gen, skip_special_tokens=True))
         return out
 
