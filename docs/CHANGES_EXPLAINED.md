@@ -163,6 +163,31 @@ so **Phase 1 results are unchanged**; for Llama-3.1 it is now correct.
 
 ---
 
+## 4b. Out of memory on long articles with Llama-3.1 (Phase 2)
+
+**What happened:** the first full Phase 2 run crashed in all three precisions after about 45 of 300
+samples: `CUDA out of memory. Tried to allocate 20.04 GiB`, inside `lm_head` (the last layer, which
+turns the model's hidden state into a score for every word in the vocabulary).
+
+**Why:** before writing the first new token, the model processes the whole prompt at once and
+computes a score for **every vocabulary word at every prompt position**. That tensor is
+`batch × prompt length × vocabulary × 2 bytes`. Llama-3's vocabulary is 128,256 words (OPT's is
+about 50,000), so a batch of 8 prompts of ~10,000 tokens needs about 20 GB for this one step.
+
+The original code doesn't cut long articles. It **skips** any sample where
+`prompt + 200 new tokens` is longer than the model's maximum input length:
+- OPT's maximum is 2,048 tokens, so in Phase 1 long articles were simply skipped.
+- Llama-3.1's maximum is 131,072 tokens, so nothing was skipped and very long articles got in.
+
+**So this is also a "different model" problem:** a much longer context window and a much bigger
+vocabulary.
+
+**Fix:** a new option `--max_input_len` in `generation_pipeline.py` (default: the model's own limit,
+the original behavior). The Phase 2 script sets `--max_input_len=2048`, so Llama sees prompts of the
+same lengths as OPT did in Phase 1 and in the paper. That also keeps the comparison fair.
+
+---
+
 ## 5. Perplexity was only implemented for OPT (Phase 2)
 
 **Where:** `utils/evaluation.py`, `get_unpool_fn()`.
@@ -242,6 +267,7 @@ knows nothing about the green lists.
 | 2 | Out of memory | Long prompts × batch 16 on a 24 GB GPU | No: hardware |
 | 3 | Wrong tokenizer and special tokens | Code assumes all Llamas are Llama-1/2 | **Yes** (Llama-3) |
 | 4 | Garbage generations | No attention mask; guessing fails when pad = eos | **Yes** (Llama-3 has no pad token) |
+| 4b | Out of memory on long articles | Input filter used the model's max length: 2,048 for OPT but 131,072 for Llama-3.1; plus a 128k vocabulary | **Yes** |
 | 5 | Perplexity not implemented | Per-sample loss registered only for OPT | **Yes** |
 | 6 | Quantization | Not in the original code | New feature (novelty) |
 | 7 | 8-bit crash | bitsandbytes 0.44 int8 path not supported on H100 | No: new GPU generation |
