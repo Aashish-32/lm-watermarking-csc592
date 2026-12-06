@@ -201,7 +201,62 @@ sbatch unity/phase2_novelty.sbatch                                          # fu
 python unity/summarize_runs.py /work/pi_csc592_uri_edu/$USER/runs/phase2
 ```
 
-**Results:** *running.*
+Prompts are limited to 2,048 tokens (`--max_input_len=2048`), the same limit OPT had in Phase 1.
+
+**Results** (job 2782997; 337–345 rows per precision with generated length 200 ± 25 tokens;
+detection threshold z = 4; perplexity scored by fp16 Llama-3.1-8B; full table in
+`results/phase2_summary.csv`)
+
+*(a) Quantization: clean (not attacked) text*
+
+| Precision | mean z (watermarked) | TPR (z > 4) | FPR (z > 4) | AUC | PPL no watermark | PPL watermarked | mean spike entropy | Run time |
+|---|---|---|---|---|---|---|---|---|
+| fp16 | 10.83 | 0.988 | 0.000 | 1.000 | 4.14 | 5.30 | 0.679 | 41 min (A100) |
+| 8-bit (LLM.int8) | 10.78 | 0.997 | 0.003 | 1.000 | 4.25 | 5.37 | 0.680 | 59 min (L40S) |
+| 4-bit (NF4) | 10.83 | 0.985 | 0.000 | 0.998 | 4.55 | 5.66 | 0.684 | 49 min (L40S) |
+
+*(b) Round-trip translation attack on the watermarked text*
+
+| Precision | Pivot | mean z after attack | TPR after attack (z > 4) | AUC after attack | word pairs kept |
+|---|---|---|---|---|---|
+| fp16 | French | 5.82 | 0.841 | 0.994 | 59% |
+| fp16 | German | 5.93 | 0.853 | 0.989 | 60% |
+| 8-bit | French | 5.89 | 0.846 | 0.989 | 59% |
+| 8-bit | German | 5.97 | 0.872 | 0.994 | 60% |
+| 4-bit | French | 6.07 | 0.861 | 0.987 | 59% |
+| 4-bit | German | 5.99 | 0.866 | 0.993 | 59% |
+
+"Word pairs kept" = share of (previous token, token) pairs in the translated text that also appear in
+the original watermarked text, measured with the Llama-3.1 tokenizer.
+
+**What the results show**
+
+1. **Quantization does not weaken the watermark.** Mean z (about 10.8), detection rate (98.5–99.7%)
+   and false-positive rate (at most 1 in 345) are the same for fp16, 8-bit and 4-bit. The reason is
+   visible in the spike entropy column: quantization barely changes how uncertain the model is about
+   the next token (0.679 → 0.684), and the paper's analysis says watermark strength depends on that
+   entropy. The watermark itself runs on the logits *after* the model, so how the weights are stored
+   doesn't matter to it.
+2. **Quantization costs text quality, not watermark strength.** Perplexity rises a little with fewer
+   bits (4.14 → 4.25 → 4.55 without watermark), while the extra perplexity caused by the watermark
+   stays about the same (+1.1 to +1.2) at every precision.
+3. **Modern model, same behavior.** Llama-3.1-8B at γ = 0.25, δ = 2 gives almost the same mean z and
+   detection rate as OPT-1.3B in Phase 1 (10.4, 98.7%), so the paper's results carry over to a 2024
+   model.
+4. **Round-trip translation weakens but does not remove the watermark.** Mean z falls from about 10.8
+   to about 6, and 13–16% of watermarked texts now fall below the z = 4 threshold. But AUC stays at
+   about 0.99, so a lower threshold would still separate watermarked from normal text well. French
+   and German give the same result.
+5. **Why translation only halves z:** the green list is decided by (previous token, token) pairs.
+   Translation back to English keeps about 60% of those pairs (names, numbers, common phrases), and
+   only the new pairs are random (green with probability γ = 0.25). A simple estimate (keep 60% of
+   watermarked pairs at their green rate, replace 40% with random ones) predicts z ≈ 6.5, close to
+   the measured 5.8–6.1. A stronger attack would have to change more word pairs, for example a full
+   paraphrase, which the authors study in their follow-up paper.
+
+**Limitations:** one watermark setting (γ = 0.25, δ = 2), one model size, about 340 samples per
+precision, and the perplexity oracle is the same model family as the generator (fp16 Llama-3.1-8B),
+which may slightly favor fp16 text.
 
 ## 6. Changes from the original code
 

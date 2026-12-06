@@ -100,7 +100,17 @@ Generation speed observed during the run (job 2782997), seconds per accepted sam
 matrix multiplication into an 8-bit part and a 16-bit part for outlier values, which adds overhead.
 Quantization saves memory, not necessarily time.
 
-*(Total Phase 2 times to be added when the run finishes.)*
+Total time per job (generation of about 500 rows to get 300 usable ones, both translation attacks,
+evaluation with perplexity), all three in parallel on 2026-12-06:
+
+| Precision | GPU | Generation | Translation attacks (FR + DE) | Evaluation | Total |
+|---|---|---|---|---|---|
+| fp16 | A100 80GB | 27 min | 6 min | 8 min | 41 min |
+| 8-bit | L40S | 51 min | 2 min | 6 min | 59 min |
+| 4-bit | L40S | 41 min | 2 min | 6 min | 49 min |
+
+About 2.5 GPU-hours in total, one hour wall-clock. The translation attack is cheap: small
+MarianMT models translate about 340 texts each way in a minute or two.
 
 ---
 
