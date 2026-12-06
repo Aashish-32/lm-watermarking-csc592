@@ -47,6 +47,11 @@ def is_llama3(model_name):
     return "llama-3" in name or "llama3" in name
 
 
+def is_qwen(model_name):
+    """Qwen2/Qwen3 (extra model comparison): byte-level BPE, 151k vocabulary, pad == eos."""
+    return "qwen" in model_name.lower()
+
+
 def is_legacy_llama(model_name):
     """True only for Llama-1/2 checkpoints, which need the original LlamaTokenizer handling."""
     return "llama" in model_name.lower() and not is_llama3(model_name)
@@ -90,8 +95,12 @@ def load_model(args):
     args.is_seq2seq_model = any(
         [(model_type in args.model_name_or_path) for model_type in ["t5", "T0"]]
     )
+    # lower() so "Qwen/..." matches too; the original list had no Qwen (it did not exist in 2023)
     args.is_decoder_only_model = any(
-        [(model_type in args.model_name_or_path) for model_type in ["gpt", "opt", "bloom", "llama"]]
+        [
+            (model_type in args.model_name_or_path.lower())
+            for model_type in ["gpt", "opt", "bloom", "llama", "qwen"]
+        ]
     )
     if args.is_seq2seq_model:
         model = AutoModelForSeq2SeqLM.from_pretrained(args.model_name_or_path)
@@ -133,7 +142,7 @@ def load_model(args):
             "Need to check how to handle padding for seq2seq models when calling generate"
         )
 
-    if is_llama3(args.model_name_or_path):
+    if is_llama3(args.model_name_or_path) or is_qwen(args.model_name_or_path):
         tokenizer = load_causal_lm_tokenizer(args.model_name_or_path, padding_side=padding_side)
         model.config.pad_token_id = tokenizer.pad_token_id
     elif is_legacy_llama(args.model_name_or_path):

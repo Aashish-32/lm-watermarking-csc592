@@ -13,6 +13,8 @@
 #   sbatch unity/phase2_novelty.sbatch
 # Quick test first (a few samples, fp16 only):
 #   sbatch --export=ALL,N=8 --array=0 -t 00:45:00 unity/phase2_novelty.sbatch
+# Same experiment on Qwen3-8B-Base (needs transformers >= 4.51, so its own venv; see README):
+#   sbatch --export=ALL,MODEL=Qwen/Qwen3-8B-Base,TAG=qwen3-8b,VENV=wm-qwen unity/phase2_novelty.sbatch
 # Results: /work/pi_csc592_uri_edu/$USER/runs/phase2/<run>_rtt_{fr,de}_eval/
 # Summary: python unity/summarize_runs.py /work/pi_csc592_uri_edu/$USER/runs/phase2
 
@@ -34,10 +36,12 @@ QUANTS=(none 8bit 4bit)
 QUANT=${QUANTS[$SLURM_ARRAY_TASK_ID]}
 GAMMA=0.25
 DELTA=2.0
-MODEL=meta-llama/Meta-Llama-3.1-8B
+MODEL=${MODEL:-meta-llama/Meta-Llama-3.1-8B}   # override to compare another model
+TAG=${TAG:-llama3.1-8b}                         # short model name used in the run folder
+VENV=${VENV:-wm}                                # python env under $WORK/venvs
 
 WORK=/work/pi_csc592_uri_edu/$USER
-source "$WORK/venvs/wm/bin/activate"
+source "$WORK/venvs/$VENV/bin/activate"
 export HF_HOME=$WORK/hf_cache
 export PYTHONUNBUFFERED=1
 [ -z "$HF_TOKEN" ] && [ -f ~/.hf_token ] && export HF_TOKEN=$(cat ~/.hf_token)
@@ -45,12 +49,12 @@ export PYTHONUNBUFFERED=1
 N=${N:-300}    # samples per precision; override for a quick test (see top of file)
 BS=${BS:-8}    # generation batch size
 PREC=$([ "$QUANT" = none ] && echo fp16 || echo "$QUANT")
-RUN_NAME="llama3.1-8b_${PREC}_g${GAMMA}_d${DELTA}_T200_N${N}"
+RUN_NAME="${TAG}_${PREC}_g${GAMMA}_d${DELTA}_T200_N${N}"
 OUT_DIR="$WORK/runs/phase2/$RUN_NAME"
 REPO=$(pwd)
 
 echo "NODE=$(hostname) GPU=$(nvidia-smi --query-gpu=name --format=csv,noheader | head -1) START=$(date)"
-echo "precision=$PREC gamma=$GAMMA delta=$DELTA N=$N -> $OUT_DIR"
+echo "model=$MODEL precision=$PREC gamma=$GAMMA delta=$DELTA N=$N -> $OUT_DIR"
 
 cd watermark_reliability_release
 

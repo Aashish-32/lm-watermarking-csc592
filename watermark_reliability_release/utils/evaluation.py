@@ -435,9 +435,9 @@ UNPOOL_FN_TABLE = {
 def get_unpool_fn(model_name):
     if "opt" in model_name:
         return UNPOOL_FN_TABLE["opt"]
-    elif "llama" in model_name.lower():
+    elif "llama" in model_name.lower() or "qwen" in model_name.lower():
         # Phase 2: the per-example ("unpooled") loss above only uses logits, labels and
-        # config.vocab_size, so it is model-agnostic and works for a Llama oracle as well.
+        # config.vocab_size, so it is model-agnostic and works for a Llama or Qwen oracle as well.
         return UNPOOL_FN_TABLE["opt"]
     else:
         raise NotImplementedError(f"unpooling function not implemented for {model_name}")
