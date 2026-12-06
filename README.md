@@ -205,17 +205,20 @@ python unity/summarize_runs.py /work/pi_csc592_uri_edu/$USER/runs/phase2
 
 ## 6. Changes from the original code
 
+Every problem and fix is explained in detail, including *why* the original code broke, in
+[`docs/CHANGES_EXPLAINED.md`](docs/CHANGES_EXPLAINED.md).
+
 | File | Change | Why |
 |---|---|---|
 | `unity/*` | new | Slurm scripts for the Unity cluster |
 | `unity/translate_attack.py` | new | round-trip translation attack (Phase 2) |
 | `unity/summarize_runs.py` | new | one results table (z-score, TPR/FPR, AUC, perplexity) per run folder |
-| `watermark_reliability_release/utils/generation.py` | `--quantization` option; Llama-3 tokenizer handling | 8/4-bit models for Phase 2; the original code treats every "llama" as Llama-1/2 (wrong tokenizer and special-token ids for Llama-3) |
+| `watermark_reliability_release/utils/generation.py` | `--quantization` option; Llama-3 tokenizer handling; attention mask passed to `generate` | 8/4-bit models for Phase 2; the original code treats every "llama" as Llama-1/2 (wrong tokenizer and special-token ids for Llama-3) and never passed an attention mask, which breaks batched generation for models whose pad token equals EOS (Llama-3) |
 | `watermark_reliability_release/generation_pipeline.py` | `--quantization {none,8bit,4bit}` flag | Phase 2 |
 | `watermark_reliability_release/utils/evaluation.py` | Llama-3 tokenizer for detection and the perplexity oracle | Phase 2 |
 | `watermark_reliability_release/watermark_processor.py` | comments only | explain the algorithm |
 | `watermark_reliability_release/utils/evaluation.py` | `detect_retrieval` imported lazily | its dependency can't be installed on Unity; the metric is optional |
-| `requirements-pinned.txt` | new | exact versions of all 152 packages used |
+| `requirements-pinned.txt` | new | exact versions of all 152 packages used (bitsandbytes upgraded to 0.45.5: 0.44's 8-bit kernels crash on H100 GPUs) |
 | job scripts use `allenai/c4` | dataset name | the old `c4` loader was removed from the Hugging Face Hub |
 | `README.md` | new | this guide; original kept as `README_ORIGINAL.md` |
 
