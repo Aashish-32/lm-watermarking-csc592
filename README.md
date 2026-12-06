@@ -1,0 +1,231 @@
+# LLM Watermark: Reproduction + Quantization and Translation Robustness
+
+CSC 592 (Large Language Models), University of Rhode Island, final project.
+Author: Aashish Pant
+
+This repository reproduces the main results of
+
+> **A Watermark for Large Language Models**
+> John Kirchenbauer, Jonas Geiping, Yuxin Wen, Jonathan Katz, Ian Miers, Tom Goldstein. ICML 2023.
+> Paper: https://arxiv.org/abs/2301.10226 · Original code: https://github.com/jwkirchenbauer/lm-watermarking
+
+and adds a new experiment: **does the watermark survive when the model is quantized (8-bit /
+4-bit), and when the text is round-trip translated?** (Section 5.)
+
+All original code is by the paper's authors (Apache-2.0, see `LICENSE.md`). Their original README
+is kept as [`README_ORIGINAL.md`](README_ORIGINAL.md). My changes: Unity cluster scripts (`unity/`),
+comments explaining the watermark code, a fix for the C4 dataset name, pinned package versions,
+and the novelty experiments.
+
+---
+
+## 1. What the paper does (short version)
+
+While the model generates text, the watermark secretly prefers a random half (or quarter) of the
+vocabulary at each step, the **green list**. The green list is chosen by hashing the previous
+token, so it changes at every position. The model's logits for green tokens get a small boost
+**δ** before sampling.
+
+To detect the watermark, you only need the text, the tokenizer, and the hash key. Rebuild each
+green list, count green tokens, and run a z-test. Human text has about γ·T green tokens by chance;
+watermarked text has many more.
+
+```
+z = (green_count − γ·T) / sqrt(T · γ · (1 − γ))        z > 4  →  watermarked
+```
+
+The fully commented implementation is in
+[`watermark_reliability_release/watermark_processor.py`](watermark_reliability_release/watermark_processor.py).
+
+## 2. Hardware and software
+
+| | |
+|---|---|
+| Cluster | Unity HPC (UMass / URI), Slurm |
+| GPU | any NVIDIA GPU with ≥ 16 GB (quick test ran on an A100-SXM4-80GB) |
+| Python | 3.10.14 |
+| PyTorch | 2.4.1 (CUDA 12.1 wheels) |
+| Transformers | 4.44.2 |
+| Datasets | 2.21.0 |
+| All packages, exact versions | [`requirements-pinned.txt`](requirements-pinned.txt) |
+
+## 3. Setup (step by step)
+
+**3.1 Get the code onto Unity**
+```bash
+ssh <your-username>@unity.rc.umass.edu
+git clone https://github.com/Aashish-32/lm-watermarking-csc592.git ~/lm-watermarking
+cd ~/lm-watermarking
+```
+
+**3.2 Create the environment (one time, ~15 min)**
+```bash
+bash unity/setup_env.sh 2>&1 | tee unity/setup.log
+```
+This creates a Python 3.10 virtual environment in `/work/pi_csc592_uri_edu/$USER/venvs/wm`, installs
+all packages, and writes `requirements-pinned.txt`.
+If you're not in the CSC 592 group, change `WORK=` at the top of the script to your own `/work` folder.
+
+To install from the exact pinned versions instead (152 packages):
+```bash
+module load python/3.10.14
+python -m venv /path/to/venv && source /path/to/venv/bin/activate
+pip install --no-deps -r requirements-pinned.txt
+```
+`--no-deps` is needed because two old packages declare dependencies that can't be installed on
+Python 3.10 (see "Install problems and fixes" below). Every package actually needed is already
+listed in the file.
+
+**Install problems and fixes** (the authors' `requirements.txt` does not install cleanly in 2026):
+
+| Problem | Fix |
+|---|---|
+| `retriv==0.1.5` needs `cyhunspell`, which won't compile without the system hunspell library | install `retriv` with `--no-deps`; import it only when the optional retrieval metric is used (`utils/evaluation.py`) |
+| `simcse` pins `scipy<1.6`, which has no Python 3.10 build | install `simcse` with `--no-deps`; it works with scipy 1.15 |
+| `sentencepiece` is used by the P-SP metric but not listed | added to `setup_env.sh` |
+| Hugging Face dataset `c4` was removed | use `allenai/c4` |
+
+**3.3 Hugging Face access**
+OPT models (Phase 1) are public. Llama-3.1 (Phase 2) is gated: accept the license at
+https://huggingface.co/meta-llama/Llama-3.1-8B, then put your token in `~/.hf_token`
+(the job scripts read it from there).
+
+## 4. Reproducing the paper (Phase 1)
+
+**Settings (same as the paper):**
+
+| Setting | Value |
+|---|---|
+| Model | `facebook/opt-1.3b` |
+| Prompts | C4 `realnewslike` news articles; last 200 tokens removed, the model writes them |
+| Generated length T | 200 tokens |
+| Samples N | 500 per setting |
+| Decoding | multinomial sampling, temperature 0.7 |
+| Watermark | LeftHash (previous token seeds the green list) |
+| γ (green fraction) | 0.25, 0.5 |
+| δ (logit boost) | 1, 2, 5, 10 |
+| Perplexity oracle | `facebook/opt-2.7b` |
+| Detection threshold | z = 4 |
+
+**Quick test first (10 samples, one setting, a few minutes):**
+```bash
+cd ~/lm-watermarking
+mkdir -p logs
+sbatch --export=ALL,N=10 --array=1 -t 00:45:00 unity/phase1_reproduce.sbatch
+```
+
+**Full run (8 GPU jobs, one per γ/δ pair):**
+```bash
+sbatch unity/phase1_reproduce.sbatch
+squeue --me                       # watch progress
+tail -f logs/phase1_<jobid>_0.out # follow one job
+```
+
+Each job runs two steps:
+1. `generation_pipeline.py`: generates 500 rows of (prompt, human completion, unwatermarked
+   output, watermarked output)
+2. `evaluation_pipeline.py`: computes z-scores, ROC/AUC, and perplexity
+
+Results land in `/work/pi_csc592_uri_edu/$USER/runs/phase1/<run_name>_eval/`.
+
+**Quick test result** (γ = 0.25, δ = 2, 13 rows, NVIDIA A100-SXM4-80GB, 2 min 24 s total):
+
+| Text | mean z-score (min – max) | mean perplexity |
+|---|---|---|
+| Human (C4 original ending) | −0.12 (−2.09 – 1.84) | 10.46 |
+| Model, no watermark | −0.64 (−2.58 – 2.01) | 5.11 |
+| Model, watermarked | **11.29** (6.22 – 19.85) | 6.08 |
+
+Every watermarked sample is above the z = 4 threshold and no unwatermarked sample is, with a
+small perplexity cost, as in the paper. (Only 13 rows, so this just confirms the pipeline works.)
+
+**Full results** (job 2757997, 8 GPU jobs, 10–17 min each on L40S / RTX 8000 / A100 / H100).
+Rows kept: generated length 200 ± 25 tokens for both outputs (524–549 rows per setting).
+Detection threshold z = 4. AUC compares watermarked vs. unwatermarked model text.
+Perplexity is measured by OPT-2.7B; human text (the real C4 ending) averages about 10.8.
+
+| γ | δ | mean z (watermarked) | TPR (z > 4) | FPR (z > 4) | AUC | PPL no watermark | PPL watermarked |
+|---|---|---|---|---|---|---|---|
+| 0.25 | 1 | 4.71 | 0.670 | 0.002 | 0.990 | 5.07 | 5.48 |
+| 0.25 | 2 | 10.40 | 0.987 | 0.000 | 0.997 | 5.20 | 6.57 |
+| 0.25 | 5 | 20.57 | 0.998 | 0.002 | 1.000 | 5.18 | 12.15 |
+| 0.25 | 10 | 23.95 | 0.998 | 0.002 | 0.999 | 4.97 | 18.78 |
+| 0.5 | 1 | 4.41 | 0.636 | 0.002 | 0.990 | 5.17 | 5.54 |
+| 0.5 | 2 | 7.97 | 0.979 | 0.004 | 0.999 | 5.07 | 6.33 |
+| 0.5 | 5 | 12.37 | 1.000 | 0.000 | 1.000 | 5.14 | 9.17 |
+| 0.5 | 10 | 13.97 | 1.000 | 0.000 | 1.000 | 5.13 | 11.45 |
+
+What this shows (the same trends as the paper):
+- **Bigger δ → stronger watermark but worse text.** δ = 1 catches only about two thirds of
+  watermarked texts; δ = 2 already catches about 98% while perplexity rises only from about 5.1
+  to 6.5; δ = 10 is detected perfectly but perplexity more than triples.
+- **False positives stay near zero** (at most 2 of about 530 unwatermarked texts), matching the
+  theory: z > 4 has a one-sided false-positive rate of about 3 in 100,000 for independent tokens.
+- **Smaller γ gives bigger z-scores** for the same δ, because the boost is concentrated on fewer
+  tokens, so each green token is stronger evidence.
+
+Make the table yourself: `python unity/summarize_runs.py /work/pi_csc592_uri_edu/$USER/runs/phase1`
+(also saved as `results/phase1_summary.csv`).
+
+## 5. Novelty: quantization and round-trip translation (Phase 2)
+
+The paper tested 2022-era OPT models in full precision, on clean text. In 2026 most people run
+open models **quantized** (8-bit or 4-bit) to fit consumer GPUs, and the easiest way to hide
+AI-written text is to **reword it automatically**. Phase 2 tests both on a modern model.
+
+**Questions**
+1. Does the watermark still work when the model generating the text is quantized to 8-bit or
+   4-bit? The watermark is added to the logits *after* the model runs, so it should still be
+   applied. But quantization changes the model's next-token distribution (and its entropy), and
+   the paper shows the watermark is weaker in low-entropy text.
+2. Does the watermark survive **round-trip translation** (English → French → English and
+   English → German → English)? Translation keeps the meaning but re-chooses nearly every token
+   with a different model that knows nothing about the green lists.
+
+**Setup**
+
+| Setting | Value |
+|---|---|
+| Model | `meta-llama/Meta-Llama-3.1-8B` (base model, gated: needs an accepted license + token) |
+| Precision | fp16, 8-bit (LLM.int8), 4-bit (NF4), via bitsandbytes 0.44.1 |
+| Watermark | LeftHash, γ = 0.25, δ = 2 (the paper's main setting) |
+| Prompts / length | C4 `realnewslike`, T = 200, sampling temperature 0.7, N = 300 per precision |
+| Translation attack | `Helsinki-NLP/opus-mt-en-fr` + `opus-mt-fr-en`, and `opus-mt-en-de` + `opus-mt-de-en`; greedy decoding, translated sentence by sentence |
+| Text quality | perplexity under fp16 Llama-3.1-8B |
+
+**Run**
+```bash
+cd ~/lm-watermarking
+sbatch --export=ALL,N=8 --array=0 -t 00:45:00 unity/phase2_novelty.sbatch   # quick test
+sbatch unity/phase2_novelty.sbatch                                          # full run (3 GPU jobs)
+python unity/summarize_runs.py /work/pi_csc592_uri_edu/$USER/runs/phase2
+```
+
+**Results:** *running.*
+
+## 6. Changes from the original code
+
+| File | Change | Why |
+|---|---|---|
+| `unity/*` | new | Slurm scripts for the Unity cluster |
+| `unity/translate_attack.py` | new | round-trip translation attack (Phase 2) |
+| `unity/summarize_runs.py` | new | one results table (z-score, TPR/FPR, AUC, perplexity) per run folder |
+| `watermark_reliability_release/utils/generation.py` | `--quantization` option; Llama-3 tokenizer handling | 8/4-bit models for Phase 2; the original code treats every "llama" as Llama-1/2 (wrong tokenizer and special-token ids for Llama-3) |
+| `watermark_reliability_release/generation_pipeline.py` | `--quantization {none,8bit,4bit}` flag | Phase 2 |
+| `watermark_reliability_release/utils/evaluation.py` | Llama-3 tokenizer for detection and the perplexity oracle | Phase 2 |
+| `watermark_reliability_release/watermark_processor.py` | comments only | explain the algorithm |
+| `watermark_reliability_release/utils/evaluation.py` | `detect_retrieval` imported lazily | its dependency can't be installed on Unity; the metric is optional |
+| `requirements-pinned.txt` | new | exact versions of all 152 packages used |
+| job scripts use `allenai/c4` | dataset name | the old `c4` loader was removed from the Hugging Face Hub |
+| `README.md` | new | this guide; original kept as `README_ORIGINAL.md` |
+
+## 7. Citation
+
+```bibtex
+@inproceedings{kirchenbauer2023watermark,
+  title     = {A Watermark for Large Language Models},
+  author    = {Kirchenbauer, John and Geiping, Jonas and Wen, Yuxin and Katz, Jonathan and Miers, Ian and Goldstein, Tom},
+  booktitle = {International Conference on Machine Learning (ICML)},
+  year      = {2023}
+}
+```
