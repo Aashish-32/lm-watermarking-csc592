@@ -206,7 +206,8 @@ python unity/summarize_runs.py /work/pi_csc592_uri_edu/$USER/runs/phase2
 ## 6. Changes from the original code
 
 Every problem and fix is explained in detail, including *why* the original code broke, in
-[`docs/CHANGES_EXPLAINED.md`](docs/CHANGES_EXPLAINED.md).
+[`docs/CHANGES_EXPLAINED.md`](docs/CHANGES_EXPLAINED.md). Time/space complexity of the watermark
+and the measured runtimes are in [`docs/RUNTIME_AND_COMPLEXITY.md`](docs/RUNTIME_AND_COMPLEXITY.md).
 
 | File | Change | Why |
 |---|---|---|
