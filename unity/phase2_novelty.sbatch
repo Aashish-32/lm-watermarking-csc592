@@ -58,6 +58,7 @@ cd watermark_reliability_release
 python generation_pipeline.py \
     --model_name_or_path=$MODEL \
     --quantization=$QUANT \
+    --max_input_len=2048 \
     --dataset_name=allenai/c4 \
     --dataset_config_name=realnewslike \
     --max_new_tokens=200 \

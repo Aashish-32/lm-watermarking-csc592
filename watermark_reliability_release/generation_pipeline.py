@@ -123,7 +123,14 @@ def main(args):
 
     input_check_kwargs = dict(
         min_sample_len=args.min_sample_tokens,
-        max_input_len=model.config.max_position_embeddings,
+        # Skip samples whose prompt + max_new_tokens is longer than this. The original code always
+        # used the model's own limit (2,048 for OPT). Llama-3.1 accepts 131,072 tokens, so very long
+        # articles got through and ran out of GPU memory; --max_input_len=2048 keeps Phase 2 prompts
+        # in the same range as Phase 1 and the paper.
+        max_input_len=min(
+            model.config.max_position_embeddings,
+            args.max_input_len or model.config.max_position_embeddings,
+        ),
         max_new_tokens=args.max_new_tokens,
     )
     if args.input_filtering_strategy == "prompt_length":
@@ -353,6 +360,13 @@ if __name__ == "__main__":
         default="none",
         choices=["none", "8bit", "4bit"],
         help="(CSC 592 Phase 2) load the model weights in 8-bit or 4-bit with bitsandbytes.",
+    )
+    parser.add_argument(
+        "--max_input_len",
+        type=int,
+        default=None,
+        help="(CSC 592 Phase 2) skip samples whose prompt + max_new_tokens exceeds this many tokens. "
+        "Default: the model's own context length (original behavior).",
     )
     parser.add_argument(
         "--use_gpu",
