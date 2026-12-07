@@ -186,8 +186,8 @@ AI-written text is to **reword it automatically**. Phase 2 tests both on a moder
 
 | Setting | Value |
 |---|---|
-| Model | `meta-llama/Meta-Llama-3.1-8B` (base model, gated: needs an accepted license + token) |
-| Precision | fp16, 8-bit (LLM.int8), 4-bit (NF4), via bitsandbytes 0.44.1 |
+| Model | `meta-llama/Meta-Llama-3.1-8B` (base model, gated: needs an accepted license + token); repeated on `Qwen/Qwen3-8B-Base` in part (c) |
+| Precision | fp16, 8-bit (LLM.int8), 4-bit (NF4), via bitsandbytes 0.45.5 |
 | Watermark | LeftHash, γ = 0.25, δ = 2 (the paper's main setting) |
 | Prompts / length | C4 `realnewslike`, T = 200, sampling temperature 0.7, N = 300 per precision |
 | Translation attack | `Helsinki-NLP/opus-mt-en-fr` + `opus-mt-fr-en`, and `opus-mt-en-de` + `opus-mt-de-en`; greedy decoding, translated sentence by sentence |
@@ -199,6 +199,20 @@ cd ~/lm-watermarking
 sbatch --export=ALL,N=8 --array=0 -t 00:45:00 unity/phase2_novelty.sbatch   # quick test
 sbatch unity/phase2_novelty.sbatch                                          # full run (3 GPU jobs)
 python unity/summarize_runs.py /work/pi_csc592_uri_edu/$USER/runs/phase2
+```
+
+Same experiment on Qwen3-8B-Base (part (c) below). Qwen3 needs `transformers` 4.51 or newer, so it
+runs in a copy of the environment with only that package upgraded; the main `wm` environment is
+left exactly as listed in `requirements-pinned.txt`:
+```bash
+W=/work/pi_csc592_uri_edu/$USER
+cp -a $W/venvs/wm $W/venvs/wm-qwen
+grep -rlI "/venvs/wm" $W/venvs/wm-qwen/bin | xargs sed -i 's#/venvs/wm\b#/venvs/wm-qwen#g'   # fix paths in activate + shebangs
+source $W/venvs/wm-qwen/bin/activate
+pip install transformers==4.51.3        # pulls tokenizers 0.21.4, huggingface-hub 0.36.2
+# Unity already has the weights in /datasets/ai/qwen3; link them instead of downloading 16 GB
+ln -s /datasets/ai/qwen3/hub/models--Qwen--Qwen3-8B-Base $W/hf_cache/hub/
+sbatch --export=ALL,MODEL=Qwen/Qwen3-8B-Base,TAG=qwen3-8b,VENV=wm-qwen unity/phase2_novelty.sbatch
 ```
 
 Prompts are limited to 2,048 tokens (`--max_input_len=2048`), the same limit OPT had in Phase 1.
@@ -254,9 +268,37 @@ the original watermarked text, measured with the Llama-3.1 tokenizer.
    the measured 5.8–6.1. A stronger attack would have to change more word pairs, for example a full
    paraphrase, which the authors study in their follow-up paper.
 
-**Limitations:** one watermark setting (γ = 0.25, δ = 2), one model size, about 340 samples per
-precision, and the perplexity oracle is the same model family as the generator (fp16 Llama-3.1-8B),
-which may slightly favor fp16 text.
+*(c) Second model: Qwen3-8B-Base* (job 2790534; same settings, perplexity scored by fp16 Qwen3-8B)
+
+To check that (a) and (b) are not specific to Llama, the whole experiment was repeated on
+`Qwen/Qwen3-8B-Base` (Alibaba, 2025): same size (8B), a different model family and training data, and a
+bigger vocabulary (151,669 tokens vs 128,256, so a different green list for every word).
+
+| Precision | mean z | TPR (z > 4) | FPR (z > 4) | AUC | PPL no WM → WM | spike entropy | z after FR | TPR after FR | z after DE | TPR after DE | Run time |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| fp16 | 10.75 | 0.991 | 0.000 | 1.000 | 4.47 → 5.43 | 0.684 | 5.76 | 0.850 | 7.18* | 0.859 | 56 min (A40) |
+| 8-bit | 11.08 | 0.985 | 0.003 | 0.997 | 4.49 → 5.63 | 0.686 | 5.88 | 0.834 | 7.27* | 0.885 | 74 min (L40S) |
+| 4-bit | 10.93 | 0.994 | 0.003 | 0.999 | 4.78 → 6.17 | 0.690 | 5.84 | 0.845 | 7.24* | 0.848 | 59 min (L40S) |
+
+(336–341 rows per precision. Perplexities are scored by different oracle models for Llama and Qwen,
+so compare them within a model, not across models.)
+
+6. **Same result on a second model family.** Qwen3 gives the same picture as Llama-3.1: z about
+   10.8–11.1 and 98.5–99.4% detection at every precision, spike entropy almost unchanged
+   (0.684 → 0.690), perplexity rising only with fewer bits, and translation cutting z to about 6
+   with AUC still about 0.98–0.99. The findings in (a) and (b) are not a Llama quirk.
+7. **\*The higher z after German translation is an artifact of the translator, not a stronger
+   watermark.** For 19% of Qwen texts the German→English MarianMT model got stuck repeating a phrase
+   (more than 10% repeated 4-word sequences; 12–15% in the other runs). The detector counts each repeat
+   of a green word pair again, which pushes z up. Without those looping texts, mean z after German
+   translation is 5.9, the same as French (5.7) and as Llama (5.9). The share of word pairs kept is
+   also the same for both pivots (61–63% for Qwen; 61–62% for Llama measured the same way). The
+   authors' detector has an option to score each word pair only once (`ignore_repeated_ngrams`),
+   which would remove this effect.
+
+**Limitations:** one watermark setting (γ = 0.25, δ = 2), one model size (8B, two model families),
+about 340 samples per precision, and each perplexity oracle is the same model as the generator in
+fp16, which may slightly favor fp16 text.
 
 ## 6. Changes from the original code
 
@@ -269,9 +311,10 @@ and the measured runtimes are in [`docs/RUNTIME_AND_COMPLEXITY.md`](docs/RUNTIME
 | `unity/*` | new | Slurm scripts for the Unity cluster |
 | `unity/translate_attack.py` | new | round-trip translation attack (Phase 2) |
 | `unity/summarize_runs.py` | new | one results table (z-score, TPR/FPR, AUC, perplexity) per run folder |
-| `watermark_reliability_release/utils/generation.py` | `--quantization` option; Llama-3 tokenizer handling; attention mask passed to `generate` | 8/4-bit models for Phase 2; the original code treats every "llama" as Llama-1/2 (wrong tokenizer and special-token ids for Llama-3) and never passed an attention mask, which breaks batched generation for models whose pad token equals EOS (Llama-3) |
+| `watermark_reliability_release/utils/generation.py` | `--quantization` option; Llama-3 and Qwen tokenizer handling; attention mask passed to `generate` | 8/4-bit models for Phase 2; the original code treats every "llama" as Llama-1/2 (wrong tokenizer and special-token ids for Llama-3), does not recognize Qwen as a decoder-only model, and never passed an attention mask, which breaks batched generation for models whose pad token equals EOS (Llama-3, Qwen3) |
 | `watermark_reliability_release/generation_pipeline.py` | `--quantization {none,8bit,4bit}` flag | Phase 2 |
-| `watermark_reliability_release/utils/evaluation.py` | Llama-3 tokenizer for detection and the perplexity oracle | Phase 2 |
+| `watermark_reliability_release/utils/evaluation.py` | Llama-3 / Qwen tokenizer for detection and the perplexity oracle | Phase 2 |
+| `unity/phase2_novelty.sbatch` | `MODEL`, `TAG`, `VENV` settings (default Llama-3.1-8B) | run the same experiment on Qwen3-8B-Base |
 | `watermark_reliability_release/watermark_processor.py` | comments only | explain the algorithm |
 | `watermark_reliability_release/utils/evaluation.py` | `detect_retrieval` imported lazily | its dependency can't be installed on Unity; the metric is optional |
 | `requirements-pinned.txt` | new | exact versions of all 152 packages used (bitsandbytes upgraded to 0.45.5: 0.44's 8-bit kernels crash on H100 GPUs) |

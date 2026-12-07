@@ -112,6 +112,18 @@ evaluation with perplexity), all three in parallel on 2026-12-06:
 About 2.5 GPU-hours in total, one hour wall-clock. The translation attack is cheap: small
 MarianMT models translate about 340 texts each way in a minute or two.
 
+Same experiment on Qwen3-8B-Base (job 2790534, 2026-12-06/07, all three in parallel):
+
+| Precision | GPU | Generation | Translation attacks (FR + DE) | Evaluation | Total |
+|---|---|---|---|---|---|
+| fp16 | A40 48GB | 43 min | 4 min | 10 min | 56 min |
+| 8-bit | L40S | 65 min | 2 min | 7 min | 74 min |
+| 4-bit | L40S | 49 min | 2 min | 7 min | 59 min |
+
+Qwen3-8B is a little slower than Llama-3.1-8B: it has more layers (36 vs 32) and a larger vocabulary
+(151,936 vs 128,256 output logits per token), and the fp16 job landed on an A40, which is slower than
+the A100 the Llama fp16 job got. The watermark's own cost grows only with the vocabulary, O(|V|).
+
 ---
 
 ## 3. Why the reproduction was so fast
