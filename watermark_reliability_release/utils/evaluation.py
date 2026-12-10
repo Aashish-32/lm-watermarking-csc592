@@ -730,6 +730,9 @@ def scheme_hparam_extractor(x):
     is_ff = "ff" in x
     is_simple_1 = ("simple_1" in x) or ("lefthash" in x)
     is_algorithm_3 = ("algorithm-3" in x) or ("selfhash" in x)
+    is_unigram = x == "unigram"  # project addition (Phase 3), see alternative_prf_schemes.py
+    if is_unigram:
+        return {"prf_type": "fixed", "anchored": False, "context_width": 0, "self_salt": False}
     is_anchored = "anchored" in x
 
     x = x.replace("ff-", "")

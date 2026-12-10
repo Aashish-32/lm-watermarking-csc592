@@ -101,8 +101,11 @@ class WatermarkBase:
         # For LeftHash / "simple_1", h = 1: only the previous token decides the green list,
         # so the same previous token always gives the same green list. That is what lets the
         # detector rebuild the green lists later from the text alone.
+        # Project fix: slice from the end explicitly. The original `input_ids[-self.context_width:]`
+        # returns the WHOLE sequence when context_width == 0 (because -0 == 0), which would make
+        # the "unigram" scheme hash the entire text instead of nothing.
         prf_key = prf_lookup[self.prf_type](
-            input_ids[-self.context_width :], salt_key=self.hash_key
+            input_ids[input_ids.shape[-1] - self.context_width :], salt_key=self.hash_key
         )
         # enable for long, interesting streams of pseudorandom numbers: print(prf_key)
         self.rng.manual_seed(prf_key % (2**64 - 1))  # safeguard against overflow from long

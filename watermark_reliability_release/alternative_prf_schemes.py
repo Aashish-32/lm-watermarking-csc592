@@ -30,6 +30,16 @@ def seeding_scheme_lookup(seeding_scheme: str):
         context_width = 4
         self_salt = True
         hash_key = 15485863
+    elif seeding_scheme == "unigram":
+        # Project addition (Phase 3): context width h = 0. The green list ignores the previous
+        # tokens entirely, so it is one fixed list for the whole text (the same idea as the
+        # "Unigram-Watermark" of Zhao et al., 2023). Section 5 of the paper predicts this is the
+        # most robust choice to edits (nothing downstream changes when a word is replaced) but
+        # the least secure (one list for everything can be learned from enough output).
+        prf_type = "fixed_prf"
+        context_width = 0
+        self_salt = False
+        hash_key = 15485863
     elif seeding_scheme == "skipgram":
         prf_type = "skipgram_prf"
         context_width = 5
@@ -56,6 +66,11 @@ def seeding_scheme_lookup(seeding_scheme: str):
 
 def multiplicative_prf(input_ids: torch.LongTensor, salt_key: int) -> int:
     return salt_key * input_ids.prod().item()
+
+
+def fixed_prf(input_ids: torch.LongTensor, salt_key: int) -> int:
+    # Project addition: no context at all (h = 0), the seed is just the secret key.
+    return salt_key
 
 
 def additive_prf(input_ids: torch.LongTensor, salt_key: int) -> int:
@@ -115,6 +130,7 @@ def position_prf(input_ids: torch.LongTensor, salt_key: int, k: int = 2) -> int:
 
 
 prf_lookup = {
+    "fixed_prf": fixed_prf,
     "multiplicative_prf": multiplicative_prf,
     "additive_prf": additive_prf,
     "minfunc_prf": minfunc_prf,

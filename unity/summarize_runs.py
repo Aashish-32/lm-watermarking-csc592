@@ -1,6 +1,6 @@
 """Summarize watermark runs into one table (works for Phase 1 and Phase 2 output folders).
 
-For each *_eval folder it reads gen_table_w_metrics.jsonl and reports, as in the paper:
+For each *_eval (and *_eval_uniq, Phase 3 repeat-aware detection) folder it reads gen_table_w_metrics.jsonl and reports, as in the paper:
   - n          rows kept (generated length within T +/- 25 tokens, like the paper's filter)
   - z_wm       mean z-score of watermarked text
   - TPR@4      fraction of watermarked texts detected (z > 4)
@@ -82,7 +82,7 @@ def main():
     ap.add_argument("--csv", default=None)
     args = ap.parse_args()
 
-    results = [summarize(d) for d in sorted(glob.glob(os.path.join(args.runs_dir, "*_eval")))
+    results = [summarize(d) for d in sorted(glob.glob(os.path.join(args.runs_dir, "*_eval")) + glob.glob(os.path.join(args.runs_dir, "*_eval_uniq")))
                if os.path.exists(os.path.join(d, "gen_table_w_metrics.jsonl"))]
     if not results:
         print("no *_eval folders with results in", args.runs_dir)
