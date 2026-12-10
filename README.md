@@ -9,8 +9,10 @@ This repository reproduces the main results of
 > John Kirchenbauer, Jonas Geiping, Yuxin Wen, Jonathan Katz, Ian Miers, Tom Goldstein. ICML 2023.
 > Paper: https://arxiv.org/abs/2301.10226 · Original code: https://github.com/jwkirchenbauer/lm-watermarking
 
-and adds a new experiment: **does the watermark survive when the model is quantized (8-bit /
-4-bit), and when the text is round-trip translated?** (Section 5.)
+and adds new experiments: **does the watermark survive when the model is quantized (8-bit /
+4-bit), and when the text is round-trip translated?** (Section 5), and **our own change to the
+method: a context-free green list, used to measure the paper's robustness-vs-security trade-off
+in the hash context width** (Section 6).
 
 All original code is by the paper's authors (Apache-2.0, see `LICENSE.md`). Their original README
 is kept as [`README_ORIGINAL.md`](README_ORIGINAL.md). My changes: Unity cluster scripts (`unity/`),
@@ -293,14 +295,103 @@ so compare them within a model, not across models.)
    of a green word pair again, which pushes z up. Without those looping texts, mean z after German
    translation is 5.9, the same as French (5.7) and as Llama (5.9). The share of word pairs kept is
    also the same for both pivots (61–63% for Qwen; 61–62% for Llama measured the same way). The
-   authors' detector has an option to score each word pair only once (`ignore_repeated_ngrams`),
-   which would remove this effect.
+   authors' detector has an option to score each word pair only once (`ignore_repeated_ngrams`).
+   Phase 3 re-scored every run with it and confirms that it removes this effect (Section 6(b)).
 
 **Limitations:** one watermark setting (γ = 0.25, δ = 2), one model size (8B, two model families),
 about 340 samples per precision, and each perplexity oracle is the same model as the generator in
 fp16, which may slightly favor fp16 text.
 
-## 6. Changes from the original code
+## 6. Our own change: how wide should the hash context be? (Phase 3)
+
+**Idea.** The green list at each position is seeded by the previous *h* tokens (the paper's
+default is h = 1). Section 5 of the paper argues there is a trade-off: a **small h is more
+robust** (an edit changes few green lists), a **large h is more secure** (the lists can't be
+learned by counting which tokens follow which). The paper never measures this trade-off, and
+never against a translation attack. Phase 2 showed that translation keeps only about 60% of word
+pairs, so the context width should matter a lot. Phase 3 changes h and measures both sides.
+
+**What we changed in the code**
+
+- **New context-free scheme, `--seeding_scheme=unigram` (h = 0).** The green list ignores the
+  previous tokens: one fixed list for the whole text (the same idea as the Unigram-Watermark of
+  Zhao et al., 2023). Added `fixed_prf` and the `unigram` scheme to
+  [`alternative_prf_schemes.py`](watermark_reliability_release/alternative_prf_schemes.py).
+- **Slicing fix in `watermark_processor.py`.** The original `input_ids[-h:]` returns the *whole
+  sequence* when h = 0 (because `-0 == 0`), so a context-free scheme was impossible.
+- **New security test, [`unity/green_list_recovery.py`](unity/green_list_recovery.py).** An attacker
+  with 250 watermarked texts and their own unwatermarked model guesses "green" for every
+  (context, token) that appears more often in watermarked text. We then score the guesses on
+  held-out watermarked texts.
+- **New prediction check, [`unity/ngram_survival.py`](unity/ngram_survival.py).** It measures how
+  many (h+1)-grams survive translation and predicts the attacked z as z_clean × survival.
+- **Selfhash stopping rule.** Selfhash (the paper's Algorithm 3) now uses the paper's stopping
+  rule (`tail_rule="fixed_score"`) instead of always testing 41 candidates. Even so, it is very
+  slow with this code, so it runs with a smaller N.
+- **Repeat-aware re-scoring.** All Phase 2 runs were re-scored with the authors' repeat-aware
+  detection (`--ignore_repeated_ngrams=True`, counting each n-gram once). This checks the German
+  looping artifact from 5(c).
+
+Job script: [`unity/phase3_context.sbatch`](unity/phase3_context.sbatch) (jobs 3004498, 3007627,
+3007628). Setup as in Phase 2: Llama-3.1-8B fp16, γ = 0.25, δ = 2, T = 200, C4 news, about 340
+rows per scheme.
+
+**(a) Robustness vs security**
+
+| Context width h | Scheme | mean z | TPR | FPR | PPL no WM → WM | z after FR / DE | TPR after FR / DE | AUC after FR / DE | (h+1)-grams surviving | attacker finds green tokens (precision) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 0 | `unigram` (new) | 10.17 | 0.991 | 0.006 | 4.12 → **5.11** | **7.88 / 7.55** | **0.944 / 0.942** | 0.991 / 0.988 | 84% | **78%** (94%) |
+| 1 | `lefthash` (paper default, Phase 2) | 10.83 | 0.988 | 0.000 | 4.13 → 5.30 | 5.82 / 5.93 | 0.841 / 0.853 | 0.994 / 0.989 | 61% | 31% (88%) |
+| 4 | `ff-additive_prf-4` (paper's "naive" window) | 10.05 | 0.991 | 0.000 | 4.19 → 5.66 | **2.82 / 2.87** | **0.179 / 0.213** | 0.946 / 0.952 | 30% | **≈ 0%** |
+| 4 | `selfhash` (paper's Algorithm 3, N = 60) | *running* | | | | | | | | |
+
+1. **The paper's trade-off is real and large under translation.**
+   - h = 0 keeps 94% detection after a round trip.
+   - h = 1 keeps 84–85%.
+   - The naive h = 4 window drops to about 20%. This is the "attack amplification" the paper
+     warns about: one changed word re-randomizes the next 4 green lists.
+2. **The other side of the trade-off is just as large.**
+   - With h = 0, an attacker who only counts word frequencies in 250 watermarked texts can point at
+     78% of the green tokens in new text, and 94% of the tokens they point at really are green. They
+     would know which words to replace to remove the watermark.
+   - With h = 1 they find 31%.
+   - With h = 4 they find almost none: 39k distinct 5-grams, almost none seen 3 times.
+3. **A one-line model predicts the attacked z:** z_attacked ≈ z_clean × (share of (h+1)-grams
+   that survive the translation).
+
+   | h | survival | predicted z | measured z |
+   |---|---|---|---|
+   | 0 | 84% | 8.6 | 7.7 |
+   | 1 | 61% | 6.5 | 5.9 |
+   | 4 | 30% | 3.1 | 2.9 |
+
+   It overestimates by about 10% because a set-membership check counts a surviving n-gram even when
+   it moved.
+4. **h = 0 needs care with the z-test.** With one fixed list, a common token like "the" is green
+   (or red) in every position, so tokens are no longer independent.
+   - With standard counting, unwatermarked text has mean z = −0.49 instead of 0, and 2 of 342
+     unwatermarked texts were flagged (FPR 0.6%).
+   - Repeat-aware counting fixes this (mean z −0.13, FPR 0) but loses power: clean z 5.9, TPR 0.93;
+     after translation, TPR 0.60–0.64.
+   - This is why the authors chose h ≥ 1.
+5. **h = 0 had the lowest perplexity cost** (5.11 vs 5.30 for h = 1 and 5.66 for h = 4, same oracle).
+
+**(b) Repeat-aware detection removes the German looping artifact.** We re-scored all six Phase 2
+runs, counting each word pair once (`_uniq` rows in
+[`results/phase3_summary.csv`](results/phase3_summary.csv)).
+- Qwen3 via German falls from z 7.2 to 5.0–5.15, the same as French (4.9–5.0) and as Llama
+  (4.9–5.06). This confirms point 7 of 5(c).
+- The price: clean z drops from about 10.8 to about 9.3, because repeated green pairs no longer
+  count twice. Detection stays at 98.2–99.1% with no false alarms (one exception: 1 in 338 for
+  Qwen 8-bit).
+- After translation, 73–80% of texts are caught at z > 4, with AUC still 0.99.
+
+**Takeaway.** No single h wins. h = 1, the paper's choice, sits in the middle: decent robustness
+to translation and not trivially learnable. If translation-style attacks matter more than
+reverse-engineering, a smaller context helps. If secrecy matters, the window must grow, and then
+the paper's Algorithm 3 (selfhash) is needed to avoid amplification.
+
+## 7. Changes from the original code
 
 Every problem and fix is explained in detail, including *why* the original code broke, in
 [`docs/CHANGES_EXPLAINED.md`](docs/CHANGES_EXPLAINED.md). Time/space complexity of the watermark
@@ -317,13 +408,17 @@ numbers) are in [`docs/PAPER_NOTES.md`](docs/PAPER_NOTES.md).
 | `watermark_reliability_release/generation_pipeline.py` | `--quantization {none,8bit,4bit}` flag | Phase 2 |
 | `watermark_reliability_release/utils/evaluation.py` | Llama-3 / Qwen tokenizer for detection and the perplexity oracle | Phase 2 |
 | `unity/phase2_novelty.sbatch` | `MODEL`, `TAG`, `VENV` settings (default Llama-3.1-8B) | run the same experiment on Qwen3-8B-Base |
-| `watermark_reliability_release/watermark_processor.py` | comments only | explain the algorithm |
+| `watermark_reliability_release/watermark_processor.py` | comments | explain the algorithm |
 | `watermark_reliability_release/utils/evaluation.py` | `detect_retrieval` imported lazily | its dependency can't be installed on Unity; the metric is optional |
 | `requirements-pinned.txt` | new | exact versions of all 152 packages used (bitsandbytes upgraded to 0.45.5: 0.44's 8-bit kernels crash on H100 GPUs) |
 | job scripts use `allenai/c4` | dataset name | the old `c4` loader was removed from the Hugging Face Hub |
+| `watermark_reliability_release/alternative_prf_schemes.py` | new `unigram` scheme (h = 0) and `fixed_prf` | Phase 3: context-free green list |
+| `watermark_reliability_release/watermark_processor.py` | context slicing works for h = 0; selfhash uses the paper's stopping rule | `input_ids[-0:]` is the whole sequence; the 41-candidate default made selfhash too slow |
+| `watermark_reliability_release/utils/evaluation.py` | `unigram` in `scheme_hparam_extractor` | so the evaluation step understands the new scheme |
+| `unity/phase3_context.sbatch`, `unity/green_list_recovery.py`, `unity/ngram_survival.py`, `unity/test_seeding_schemes.py` | new | Phase 3 runs, security test, survival prediction, unit checks |
 | `README.md` | new | this guide; original kept as `README_ORIGINAL.md` |
 
-## 7. Citation
+## 8. Citation
 
 ```bibtex
 @inproceedings{kirchenbauer2023watermark,
