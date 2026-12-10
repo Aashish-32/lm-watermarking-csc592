@@ -247,7 +247,13 @@ class WatermarkLogitsProcessor(WatermarkBase, LogitsProcessor):
         list_of_greenlist_ids = [None for _ in input_ids]  # Greenlists could differ in length
         for b_idx, input_seq in enumerate(input_ids):
             if self.self_salt:
-                greenlist_ids = self._score_rejection_sampling(input_seq, scores[b_idx])
+                # Project change (Phase 3): use the paper's Algorithm 3 stopping rule ("give up once
+                # the candidate's logit is more than delta below the best one") instead of the
+                # code's default of always testing 41 candidates. Each test is a full shuffle of the
+                # 128k-token Llama-3 vocabulary, so the default made selfhash ~15 min per batch of 8.
+                greenlist_ids = self._score_rejection_sampling(
+                    input_seq, scores[b_idx], tail_rule="fixed_score"
+                )
             else:
                 greenlist_ids = self._get_greenlist_ids(input_seq)
             list_of_greenlist_ids[b_idx] = greenlist_ids
