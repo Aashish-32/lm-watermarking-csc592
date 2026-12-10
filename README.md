@@ -305,6 +305,8 @@ fp16, which may slightly favor fp16 text.
 Every problem and fix is explained in detail, including *why* the original code broke, in
 [`docs/CHANGES_EXPLAINED.md`](docs/CHANGES_EXPLAINED.md). Time/space complexity of the watermark
 and the measured runtimes are in [`docs/RUNTIME_AND_COMPLEXITY.md`](docs/RUNTIME_AND_COMPLEXITY.md).
+My section-by-section notes on the paper itself (method, theory, experiments, attacks, key
+numbers) are in [`docs/PAPER_NOTES.md`](docs/PAPER_NOTES.md).
 
 | File | Change | Why |
 |---|---|---|
