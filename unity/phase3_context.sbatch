@@ -6,7 +6,9 @@
 # It never measures this against a translation attack. We do, with three schemes:
 #   h = 0  unigram   our addition to the code: one fixed green list (alternative_prf_schemes.py)
 #   h = 1  lefthash  the paper's default (Phase 2 already generated this text)
-#   h = 4  selfhash  the paper's Algorithm 3 ("robust private watermark")
+#   h = 4  additive  the paper's "naive" wider window (Sec. 5 warns about attack amplification)
+#   h = 4  selfhash  the paper's Algorithm 3 ("robust private watermark"); very slow to generate
+#                    with this code (every candidate token is re-hashed), so it runs with a smaller N
 # Everything else is the Phase 2 setup: Llama-3.1-8B fp16, gamma 0.25, delta 2, T = 200,
 # C4 news prompts, round-trip translation EN->FR->EN and EN->DE->EN.
 #
@@ -15,11 +17,12 @@
 # with one fixed list, a common word like "the" is green or red in every position, so counting
 # repeats would break the z-test even on human text.
 #
-# Array task 0 = unigram, 1 = selfhash (generate + attack + evaluate),
+# Array task 0 = unigram, 1 = selfhash, 3 = additive h=4 (generate + attack + evaluate),
 #            2 = re-score all 6 Phase 2 runs with "uniq" detection (no new generation).
 # Every task also runs unity/green_list_recovery.py, the security test.
 #
-#   sbatch unity/phase3_context.sbatch                       (from the repo root)
+#   sbatch --array=0,2,3 unity/phase3_context.sbatch        (from the repo root)
+#   sbatch --array=1 --export=ALL,N=60 unity/phase3_context.sbatch   (selfhash, smaller)
 #   sbatch --export=ALL,N=8 --array=0-1 -t 01:00:00 unity/phase3_context.sbatch   (quick test)
 # Results: /work/pi_csc592_uri_edu/$USER/runs/phase3/
 
@@ -31,7 +34,7 @@
 #SBATCH -c 4
 #SBATCH --mem=48G
 #SBATCH -t 12:00:00
-#SBATCH --array=0-2
+#SBATCH --array=0-3
 #SBATCH -o logs/phase3_%A_%a.out
 
 set -e
@@ -71,10 +74,11 @@ evaluate() {
         --overwrite_output_file=True
 }
 
-if [ "$SLURM_ARRAY_TASK_ID" -le 1 ]; then
-    SCHEMES=(unigram selfhash)
+if [ "$SLURM_ARRAY_TASK_ID" -ne 2 ]; then
+    SCHEMES=(unigram selfhash "" ff-additive_prf-4-False-15485863)
     SCHEME=${SCHEMES[$SLURM_ARRAY_TASK_ID]}
-    RUN_NAME="${TAG}_fp16_${SCHEME}_g${GAMMA}_d${DELTA}_T200_N${N}"
+    SHORT=$SCHEME; [ "$SLURM_ARRAY_TASK_ID" = 3 ] && SHORT=additive4
+    RUN_NAME="${TAG}_fp16_${SHORT}_g${GAMMA}_d${DELTA}_T200_N${N}"
     OUT_DIR="$P3/$RUN_NAME"
     echo "scheme=$SCHEME N=$N -> $OUT_DIR"
 
@@ -113,7 +117,7 @@ if [ "$SLURM_ARRAY_TASK_ID" -le 1 ]; then
         evaluate "${OUT_DIR}_rtt_${PIVOT}" "${OUT_DIR}_rtt_${PIVOT}_eval_uniq" True z-score
     done
     python "$REPO/unity/green_list_recovery.py" --run_dir="$OUT_DIR" --seeding_scheme=$SCHEME \
-        --out="$P3/recovery_${SCHEME}.json"
+        --out="$P3/recovery_${SHORT}.json"
 else
     # Re-score the Phase 2 text (lefthash) with "uniq" detection, all models and precisions.
     for RUN in $(ls -d $P2/*_N300 2>/dev/null); do
