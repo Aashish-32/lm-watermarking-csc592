@@ -268,7 +268,8 @@ complexity and runtimes are in [`docs/RUNTIME_AND_COMPLEXITY.md`](docs/RUNTIME_A
 ```bibtex
 @inproceedings{kirchenbauer2023watermark,
   title     = {A Watermark for Large Language Models},
-  author    = {Kirchenbauer, John and Geiping, Jonas and Wen, Yuxin and Katz, Jonathan and Miers, Ian and Goldstein, Tom},
+  author    = {Kirchenbauer, John and Geiping, Jonas and Wen, Yuxin and
+               Katz, Jonathan and Miers, Ian and Goldstein, Tom},
   booktitle = {International Conference on Machine Learning (ICML)},
   year      = {2023}
 }
