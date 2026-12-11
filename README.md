@@ -44,7 +44,7 @@ The fully commented implementation is in
 | | |
 |---|---|
 | Cluster | Unity HPC (UMass / URI), Slurm |
-| GPU | any NVIDIA GPU with ≥ 16 GB (quick test ran on an A100-SXM4-80GB) |
+| GPU | Phase 1 (OPT-1.3B): any NVIDIA GPU with ≥ 16 GB. Phases 2 and 3 (8B models at fp16): about 40 GB or more; I used 48 GB and 80 GB cards (L40S, A100, H100) |
 | Python | 3.10.14 |
 | PyTorch | 2.4.1 (CUDA 12.1 wheels) |
 | Transformers | 4.44.2 |
@@ -333,8 +333,34 @@ pairs, so the context width should matter a lot. Phase 3 changes h and measures 
   looping artifact from 5(c).
 
 Job script: [`unity/phase3_context.sbatch`](unity/phase3_context.sbatch) (jobs 3004498, 3007627,
-3007628). Setup as in Phase 2: Llama-3.1-8B fp16, γ = 0.25, δ = 2, T = 200, C4 news, about 340
-rows per scheme.
+3007628, 3067027, 3067028). Setup as in Phase 2: Llama-3.1-8B fp16, γ = 0.25, δ = 2, T = 200,
+C4 news, about 340 rows per scheme.
+
+**Run**
+
+Each array task is one seeding scheme. It generates the text, runs both round-trip translations,
+scores them, and then runs the attacker. Task 2 doesn't generate anything; it re-scores the Phase 2
+runs with repeat-aware detection.
+
+| Task | Scheme | h |
+|---|---|---|
+| 0 | `unigram` (my new option) | 0 |
+| 1 | `selfhash` (Algorithm 3) | 4 |
+| 2 | re-score Phase 2 with `--ignore_repeated_ngrams=True` | 1 |
+| 3 | `ff-additive_prf-4-False-15485863` (plain window) | 4 |
+| 4, 5 | `ff-additive_prf-2-…`, `ff-additive_prf-3-…` (plain window) | 2, 3 |
+| 6, 7 | `ff-anchored_minhash_prf-2-…`, `ff-anchored_minhash_prf-3-…` (self-hash) | 2, 3 |
+
+```bash
+cd ~/lm-watermarking
+sbatch --export=ALL,N=8 --array=0 -t 01:00:00 unity/phase3_context.sbatch   # quick test
+sbatch --array=0,2,3,4,5 unity/phase3_context.sbatch                       # unigram, re-score, plain windows
+sbatch --array=1,6,7 --export=ALL,N=60 unity/phase3_context.sbatch         # self-hash (slow), fewer texts
+python unity/summarize_runs.py /work/pi_csc592_uri_edu/$USER/runs/phase3
+python unity/ngram_survival.py <run>_rtt_fr_eval <h> <run>_rtt_de_eval <h>  # survival and predicted z
+```
+The attacker results go to `runs/phase3/recovery_<scheme>.json`. Self-hash is slow with this code
+(about 7 hours for 60 texts), which is why it runs with N = 60.
 
 **(a) Robustness vs security**
 
