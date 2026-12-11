@@ -9,6 +9,8 @@
 #   h = 4  additive  the paper's "naive" wider window (Sec. 5 warns about attack amplification)
 #   h = 4  selfhash  the paper's Algorithm 3 ("robust private watermark"); very slow to generate
 #                    with this code (every candidate token is re-hashed), so it runs with a smaller N
+#   h = 2, 3         the same two rules with a narrower window, to look for a sweet spot
+#                    between h = 1 and h = 4 (plain: tasks 4, 5; self-hash: tasks 6, 7)
 # Everything else is the Phase 2 setup: Llama-3.1-8B fp16, gamma 0.25, delta 2, T = 200,
 # C4 news prompts, round-trip translation EN->FR->EN and EN->DE->EN.
 #
@@ -17,12 +19,14 @@
 # with one fixed list, a common word like "the" is green or red in every position, so counting
 # repeats would break the z-test even on human text.
 #
-# Array task 0 = unigram, 1 = selfhash, 3 = additive h=4 (generate + attack + evaluate),
+# Array task 0 = unigram, 1 = selfhash, 3 = additive h=4, 4/5 = additive h=2/3,
+#            6/7 = selfhash h=2/3 (generate + attack + evaluate),
 #            2 = re-score all 6 Phase 2 runs with "uniq" detection (no new generation).
 # Every task also runs unity/green_list_recovery.py, the security test.
 #
 #   sbatch --array=0,2,3 unity/phase3_context.sbatch        (from the repo root)
 #   sbatch --array=1 --export=ALL,N=60 unity/phase3_context.sbatch   (selfhash, smaller)
+#   sbatch --array=4,5 unity/phase3_context.sbatch; sbatch --array=6,7 --export=ALL,N=60 ...
 #   sbatch --export=ALL,N=8 --array=0-1 -t 01:00:00 unity/phase3_context.sbatch   (quick test)
 # Results: /work/pi_csc592_uri_edu/$USER/runs/phase3/
 
@@ -75,9 +79,12 @@ evaluate() {
 }
 
 if [ "$SLURM_ARRAY_TASK_ID" -ne 2 ]; then
-    SCHEMES=(unigram selfhash "" ff-additive_prf-4-False-15485863)
+    SCHEMES=(unigram selfhash "" ff-additive_prf-4-False-15485863
+             ff-additive_prf-2-False-15485863 ff-additive_prf-3-False-15485863
+             ff-anchored_minhash_prf-2-True-15485863 ff-anchored_minhash_prf-3-True-15485863)
+    SHORTS=(unigram selfhash "" additive4 additive2 additive3 selfhash2 selfhash3)
     SCHEME=${SCHEMES[$SLURM_ARRAY_TASK_ID]}
-    SHORT=$SCHEME; [ "$SLURM_ARRAY_TASK_ID" = 3 ] && SHORT=additive4
+    SHORT=${SHORTS[$SLURM_ARRAY_TASK_ID]}
     RUN_NAME="${TAG}_fp16_${SHORT}_g${GAMMA}_d${DELTA}_T200_N${N}"
     OUT_DIR="$P3/$RUN_NAME"
     echo "scheme=$SCHEME N=$N -> $OUT_DIR"
