@@ -1,19 +1,7 @@
-"""Round-trip translation attack on watermarked text (CSC 592 novelty, Phase 2).
+"""Round-trip translation attack (Phase 2): translate the watermarked text EN -> pivot -> EN
+with OPUS-MT and save it as w_wm_output_attacked, so evaluation_pipeline.py scores it.
 
-Idea: the watermark lives in *which tokens* were chosen. Translating the text to another
-language and back keeps the meaning but re-picks almost every token with a different model
-(an open MarianMT translator that knows nothing about the green lists). How much of the
-watermark survives that?
-
-Input : a generation folder made by generation_pipeline.py (gen_table.jsonl + gen_table_meta.json)
-Output: gen_table_attacked.jsonl + gen_table_attacked_meta.json in --output_dir, in the same
-        format the authors' attack_pipeline.py writes. The added columns are
-          w_wm_output_attacked         English -> pivot -> English version of w_wm_output
-          w_wm_output_attacked_length  its length in tokens of the *generator's* tokenizer
-        evaluation_pipeline.py then scores the attacked column automatically (z-score, ROC/AUC).
-
-Usage (on a GPU node):
-  python unity/translate_attack.py --input_dir RUN_DIR --output_dir RUN_DIR_rtt_fr --pivot fr
+    python unity/translate_attack.py --input_dir RUN_DIR --output_dir RUN_DIR_rtt_fr --pivot fr
 """
 import argparse
 import json
@@ -24,16 +12,14 @@ import time
 import torch
 from transformers import AutoTokenizer, MarianMTModel, MarianTokenizer
 
-# Public Helsinki-NLP OPUS-MT models (about 300 MB each, no Hugging Face token needed)
+# public OPUS-MT models, no token needed
 TRANSLATORS = {
     "fr": ("Helsinki-NLP/opus-mt-en-fr", "Helsinki-NLP/opus-mt-fr-en"),
     "de": ("Helsinki-NLP/opus-mt-en-de", "Helsinki-NLP/opus-mt-de-en"),
     "es": ("Helsinki-NLP/opus-mt-en-es", "Helsinki-NLP/opus-mt-es-en"),
 }
 
-# split after . ! ? (optionally followed by a closing quote) when the next char starts a sentence.
-# Python look-behinds must be fixed-width, so the "with quote" and "without quote" cases are two
-# separate look-behinds.
+# split after . ! ? (and an optional closing quote). two look-behinds because they must be fixed width
 SENTENCE_SPLIT = re.compile(
     r"(?:(?<=[.!?])|(?<=[.!?][\"'”’]))\s+(?=[\"'“‘(A-Z0-9])"
 )
@@ -59,9 +45,8 @@ class Translator:
         for i in range(0, len(sentences), batch_size):
             batch = self.tok(sentences[i : i + batch_size], return_tensors="pt", padding=True,
                              truncation=True, max_length=512).to(self.device)
-            # greedy decoding: the attack should be deterministic and reproducible.
-            # Cap the output at ~2x the input length: on odd input, MarianMT can otherwise loop
-            # ("small small small ...") until it hits the 512-token limit.
+            # greedy so the attack is reproducible. cap the output at 2x the input, otherwise
+            # MarianMT sometimes loops ("small small small ...")
             cap = min(512, 2 * int(batch["attention_mask"].sum(dim=1).max()) + 10)
             gen = self.model.generate(**batch, num_beams=1, do_sample=False, max_new_tokens=cap)
             out.extend(self.tok.batch_decode(gen, skip_special_tokens=True))
@@ -99,7 +84,7 @@ def main():
         rows = rows[: args.limit_rows]
     print(f"{len(rows)} rows from {args.input_dir}; pivot language: {args.pivot}; device: {device}")
 
-    # lengths are measured with the generator's tokenizer, since that is what the detector counts
+    # length in the generator's tokens, since that's what the detector counts
     gen_tok = AutoTokenizer.from_pretrained(meta["model_name_or_path"])
 
     fwd_name, back_name = TRANSLATORS[args.pivot]

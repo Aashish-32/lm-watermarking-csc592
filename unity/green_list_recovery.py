@@ -1,20 +1,4 @@
 """Phase 3 security test: how much of the green list can an attacker learn from watermarked text?
-
-The paper (Sec. 5) says a short hash context is easy to reverse-engineer by counting which tokens
-follow which, and a long one is not. This script measures that directly, with a simple
-frequency-analysis attacker:
-
-  * The attacker has watermarked outputs (here: the first `--train` texts of a run) and their own
-    unwatermarked model (here: the run's `no_wm_output` texts, which come from the same model).
-  * For every "key" (the token plus whatever the green list depends on: nothing for unigram, the
-    previous token for lefthash, the previous 4 tokens for selfhash), they compare how often it
-    appears in watermarked vs unwatermarked text. Seen at least `--min_count` times and more
-    frequent under the watermark -> they guess "green".
-  * On the held-out watermarked texts we then ask: of the tokens that really are green, what share
-    did the attacker flag (recall), and how many of the flagged ones really are green (precision)?
-    A high recall means the attacker knows which words to change to scrub the watermark.
-
-    python unity/green_list_recovery.py --run_dir <phase run folder> --seeding_scheme unigram
 """
 import argparse
 import collections

@@ -1,28 +1,18 @@
 #!/bin/bash
-# Phase 2 (novelty): does the watermark survive (a) a quantized model and (b) round-trip translation?
+# Phase 2: does the watermark survive quantization and round-trip translation?
+# Llama-3.1-8B, task 0 = fp16, 1 = 8-bit, 2 = 4-bit. lefthash, gamma 0.25, delta 2, T = 200.
+# every output is translated EN->FR->EN and EN->DE->EN (unity/translate_attack.py).
 #
-# Model      meta-llama/Meta-Llama-3.1-8B (base model; a 2024 model vs. the paper's 2022 OPT)
-# Precision  array task 0 = fp16, 1 = 8-bit (LLM.int8), 2 = 4-bit (NF4), all via bitsandbytes
-# Watermark  same as the paper's headline setting: LeftHash, gamma = 0.25, delta = 2.0
-# Data       C4 realnewslike prompts, T = 200 new tokens, sampling temperature 0.7 (as in Phase 1)
-# Attack     every watermarked output is translated English -> French -> English and
-#            English -> German -> English with open OPUS-MT models (unity/translate_attack.py)
-# Quality    perplexity under the fp16 Llama-3.1-8B model (the "oracle")
-#
-# Submit from the repo root on a Unity login node:
 #   sbatch unity/phase2_novelty.sbatch
-# Quick test first (a few samples, fp16 only):
-#   sbatch --export=ALL,N=8 --array=0 -t 00:45:00 unity/phase2_novelty.sbatch
-# Same experiment on Qwen3-8B-Base (needs transformers >= 4.51, so its own venv; see README):
+#   sbatch --export=ALL,N=8 --array=0 -t 00:45:00 unity/phase2_novelty.sbatch   (quick test)
 #   sbatch --export=ALL,MODEL=Qwen/Qwen3-8B-Base,TAG=qwen3-8b,VENV=wm-qwen unity/phase2_novelty.sbatch
-# Results: /work/pi_csc592_uri_edu/$USER/runs/phase2/<run>_rtt_{fr,de}_eval/
-# Summary: python unity/summarize_runs.py /work/pi_csc592_uri_edu/$USER/runs/phase2
+# results go to /work/pi_csc592_uri_edu/$USER/runs/phase2/
 
 #SBATCH --job-name=wm-novelty
 #SBATCH -p uri-gpu,gpu-highvram
 #SBATCH -A pi_csc592_uri_edu
 #SBATCH --gpus=1
-# 8B model + 128k-token vocabulary logits for long C4 prompts: use a large-memory GPU
+# 8B model with a 128k vocab: needs a big GPU
 #SBATCH --constraint=vram48|vram80
 #SBATCH -c 4
 #SBATCH --mem=48G
@@ -91,8 +81,7 @@ for PIVOT in fr de; do
 done
 echo "attacks done $(date)"
 
-# Step 3: z-scores + ROC/AUC for clean and attacked text; perplexity once (French run).
-# Each *_eval folder holds the clean columns too, so the French one doubles as the clean result.
+# Step 3: z-scores and AUC for clean and attacked text, perplexity only once (French run)
 for PIVOT in fr de; do
     METRICS=z-score
     [ "$PIVOT" = fr ] && METRICS=z-score,ppl

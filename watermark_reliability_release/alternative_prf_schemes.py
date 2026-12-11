@@ -31,11 +31,8 @@ def seeding_scheme_lookup(seeding_scheme: str):
         self_salt = True
         hash_key = 15485863
     elif seeding_scheme == "unigram":
-        # Project addition (Phase 3): context width h = 0. The green list ignores the previous
-        # tokens entirely, so it is one fixed list for the whole text (the same idea as the
-        # "Unigram-Watermark" of Zhao et al., 2023). Section 5 of the paper predicts this is the
-        # most robust choice to edits (nothing downstream changes when a word is replaced) but
-        # the least secure (one list for everything can be learned from enough output).
+        # added (Phase 3): h = 0, one fixed green list for the whole text (same idea as
+        # Zhao et al. 2023). should be the most robust to edits but the easiest to learn.
         prf_type = "fixed_prf"
         context_width = 0
         self_salt = False
@@ -69,7 +66,7 @@ def multiplicative_prf(input_ids: torch.LongTensor, salt_key: int) -> int:
 
 
 def fixed_prf(input_ids: torch.LongTensor, salt_key: int) -> int:
-    # Project addition: no context at all (h = 0), the seed is just the secret key.
+    # added for unigram: no context, the seed is just the key
     return salt_key
 
 

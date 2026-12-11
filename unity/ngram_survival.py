@@ -1,14 +1,7 @@
-"""How much of the watermark evidence survives a round-trip translation, for each context width h?
+"""Share of (h+1)-grams that survive the translation, and the z it predicts:
+z_attacked ~= z_clean * survival (a token keeps its evidence only if its whole (h+1)-gram survives).
 
-The green decision for a token depends on the token and the h tokens before it, i.e. on an
-(h+1)-gram. After translation, a token only keeps its watermark evidence if that whole (h+1)-gram
-comes back unchanged. So the expected z after the attack is roughly
-    z_attacked ~= z_clean * (share of (h+1)-grams that survive)
-(evidence that does not survive turns into random tokens with expected z contribution 0).
-This script measures the survival share from the attacked runs and prints the prediction next to
-the measured z.
-
-    python unity/ngram_survival.py <attacked_eval_dir> <h> [<attacked_eval_dir> <h> ...]
+    python unity/ngram_survival.py <attacked_eval_dir> <h> [<dir> <h> ...]
 """
 import json
 import sys

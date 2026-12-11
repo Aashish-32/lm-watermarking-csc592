@@ -1,16 +1,8 @@
-"""Summarize watermark runs into one table (works for Phase 1 and Phase 2 output folders).
+"""Make one results table from a runs folder (any phase).
+For every *_eval folder: rows kept, mean z, TPR and FPR at z > 4, AUC, perplexity,
+and the same for the attacked text if there is one.
 
-For each *_eval (and *_eval_uniq, Phase 3 repeat-aware detection) folder it reads gen_table_w_metrics.jsonl and reports, as in the paper:
-  - n          rows kept (generated length within T +/- 25 tokens, like the paper's filter)
-  - z_wm       mean z-score of watermarked text
-  - TPR@4      fraction of watermarked texts detected (z > 4)
-  - FPR@4      fraction of non-watermarked model texts wrongly flagged (z > 4)
-  - AUC        ROC AUC of z-score, watermarked vs non-watermarked model text
-  - ppl_*      mean perplexity under the oracle model (lower = more fluent)
-If an attacked column (w_wm_output_attacked) exists, its z-score / TPR / AUC are reported too.
-
-Usage:
-  python unity/summarize_runs.py /work/pi_csc592_uri_edu/$USER/runs/phase1 [--csv out.csv]
+    python unity/summarize_runs.py <runs_dir> [--csv out.csv]
 """
 import argparse
 import csv

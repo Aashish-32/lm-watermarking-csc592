@@ -38,27 +38,25 @@ from .data.wikitext import load_wikitext
 MAX_GENERATIONS = int(10000)  # Hardcoded max length to avoid infinite loop
 
 
-# --- Added for the CSC 592 novelty experiment (Phase 2) -------------------------------------
-# The original code assumes every "llama" model is Llama-1/2: a SentencePiece LlamaTokenizer with
-# pad/bos/eos ids 0/1/2. Llama-3 / 3.1 use a different (tiktoken-style) tokenizer with a 128k
-# vocabulary and other special-token ids, so they must go through AutoTokenizer instead.
+# added for Llama-3 and Qwen: the original code treats every "llama" model as Llama-1/2,
+# but Llama-3 has a different tokenizer (128k vocab, different special tokens).
 def is_llama3(model_name):
     name = model_name.lower()
     return "llama-3" in name or "llama3" in name
 
 
 def is_qwen(model_name):
-    """Qwen2/Qwen3 (extra model comparison): byte-level BPE, 151k vocabulary, pad == eos."""
+    """Qwen2/Qwen3 (151k vocab)."""
     return "qwen" in model_name.lower()
 
 
 def is_legacy_llama(model_name):
-    """True only for Llama-1/2 checkpoints, which need the original LlamaTokenizer handling."""
+    """Llama-1/2 only (they need the old LlamaTokenizer)."""
     return "llama" in model_name.lower() and not is_llama3(model_name)
 
 
 def load_causal_lm_tokenizer(model_name, **kwargs):
-    """Tokenizer for any decoder-only model; Llama-3 has no pad token, so reuse EOS for padding."""
+    """Llama-3 has no pad token, so pad with EOS."""
     tokenizer = AutoTokenizer.from_pretrained(model_name, **kwargs)
     if tokenizer.pad_token is None:
         tokenizer.pad_token = tokenizer.eos_token
@@ -66,13 +64,7 @@ def load_causal_lm_tokenizer(model_name, **kwargs):
 
 
 def quantization_config(quantization):
-    """bitsandbytes config for --quantization {none, 8bit, 4bit}.
-
-    8bit: LLM.int8() weights (outlier features kept in fp16).
-    4bit: NF4 weights with fp16 compute, the QLoRA-style 4-bit format.
-    The watermark itself is unchanged: it is a logits processor applied after the (quantized)
-    model computes its next-token logits.
-    """
+    """bitsandbytes config: 8bit = LLM.int8, 4bit = NF4 with fp16 compute."""
     from transformers import BitsAndBytesConfig
 
     if quantization in (None, "none"):
@@ -86,7 +78,6 @@ def quantization_config(quantization):
             bnb_4bit_compute_dtype=torch.float16,
         )
     raise ValueError(f"Unknown quantization '{quantization}' (use none, 8bit or 4bit)")
-# ----------------------------------------------------------------------------------------------
 
 
 def load_model(args):
@@ -95,7 +86,7 @@ def load_model(args):
     args.is_seq2seq_model = any(
         [(model_type in args.model_name_or_path) for model_type in ["t5", "T0"]]
     )
-    # lower() so "Qwen/..." matches too; the original list had no Qwen (it did not exist in 2023)
+    # lower() so "Qwen/..." also matches
     args.is_decoder_only_model = any(
         [
             (model_type in args.model_name_or_path.lower())
@@ -107,8 +98,7 @@ def load_model(args):
     elif args.is_decoder_only_model:
         quant = getattr(args, "quantization", "none")
         if quant not in (None, "none"):
-            # Phase 2: load the weights in 8-bit or 4-bit (bitsandbytes). device_map="auto"
-            # places the model on the GPU, so the .to(device) below is skipped (load_fp16 is True).
+            # 8-bit / 4-bit loading for Phase 2. device_map="auto" already puts it on the GPU
             model = AutoModelForCausalLM.from_pretrained(
                 args.model_name_or_path,
                 quantization_config=quantization_config(quant),
@@ -529,11 +519,8 @@ def generate(
     device=None,
     args=None,
 ):
-    # Pass the attention mask explicitly. The original code passed only input_ids and let
-    # Hugging Face guess the mask from the pad token. That works for OPT (pad != eos), but
-    # Llama-3 has no pad token, so we pad with EOS; without a mask the model would then read
-    # the left padding as real text and generate garbage. For OPT the mask is the same one
-    # Hugging Face inferred before, so Phase 1 results are unaffected.
+    # changed: pass the attention mask. Llama-3 pads with EOS, and without a mask it read the
+    # padding as text and generated garbage. OPT gives the same result as before.
     input_ids, attention_mask = collate_batch(
         input_ids=examples["input_ids"], collator=data_collator, return_attention_mask=True
     )

@@ -1,30 +1,19 @@
 #!/bin/bash
-# Phase 1: reproduce the original paper's main detection + text-quality results.
+# Phase 1: reproduce the paper's main results.
+# OPT-1.3B, C4 realnewslike, T = 200, N = 500, sampling temp 0.7, lefthash, PPL with OPT-2.7B.
+# 8 array tasks: gamma {0.25, 0.5} x delta {1, 2, 5, 10}.
 #
-# Setup follows the paper (Kirchenbauer et al., ICML 2023, Sec. 6):
-#   model      OPT-1.3B
-#   prompts    C4 "realnewslike" news articles; the last 200 tokens are cut off and the model writes them
-#   length     T = 200 new tokens, N = 500 samples per setting
-#   decoding   multinomial sampling, temperature 0.7
-#   watermark  LeftHash (h = 1): the green list for each token is seeded by the previous token
-#   quality    perplexity measured by a larger "oracle" model, OPT-2.7B
-# Sweep: gamma (green-list fraction) in {0.25, 0.5} x delta (green-logit boost) in {1, 2, 5, 10}
-#        = 8 array tasks, one GPU each.
-#
-# Submit from the repo root on a Unity login node:
+# run from the repo root:
 #   mkdir -p logs
 #   sbatch unity/phase1_reproduce.sbatch
-# Quick test first (10 samples, one setting: gamma=0.25, delta=2):
-#   sbatch --export=ALL,N=10 --array=1 -t 00:45:00 unity/phase1_reproduce.sbatch
-# Check status:   squeue --me
-# Logs:           logs/phase1_<jobid>_<task>.out
-# Results:        /work/pi_csc592_uri_edu/$USER/runs/phase1/<run_name>_eval/
+#   sbatch --export=ALL,N=10 --array=1 -t 00:45:00 unity/phase1_reproduce.sbatch   (quick test)
+# results go to /work/pi_csc592_uri_edu/$USER/runs/phase1/
 
 #SBATCH --job-name=wm-repro
 #SBATCH -p uri-gpu,gpu-highvram
 #SBATCH -A pi_csc592_uri_edu
 #SBATCH --gpus=1
-# modern GPU with >= 40 GB: long C4 prompts x batch 16 ran out of memory on a 24 GB Tesla M40
+# needs a big GPU, batch 16 ran out of memory on a 24 GB card
 #SBATCH --constraint=vram40|vram48|vram80
 #SBATCH -c 4
 #SBATCH --mem=32G

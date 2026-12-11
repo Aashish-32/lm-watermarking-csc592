@@ -14,32 +14,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# =====================================================================================
-# OVERVIEW (project notes)
-#
-# This file is the whole watermark: one part that WRITES it during generation, and one
-# part that DETECTS it afterwards.
-#
-# Writing (WatermarkLogitsProcessor), for every new token the model generates:
-#   1. Take the previous token(s) and hash them into a random seed.
-#   2. Use that seed to shuffle the vocabulary and call the first gamma * |V| tokens "green"
-#      (the rest are "red"). gamma = 0.25 means 25% of the vocabulary is green.
-#   3. Add delta to the logits (scores) of all green tokens before sampling, so the model
-#      becomes more likely to pick a green token. A larger delta = a stronger watermark, but
-#      more distortion of the text (higher perplexity).
-#
-# Detecting (WatermarkDetector), given only text + tokenizer + the same hash key:
-#   1. Re-tokenize the text and, for each token, rebuild the green list from its previous token.
-#   2. Count how many tokens are green (|s|_G) out of T scored tokens.
-#   3. Human text has no reason to favor green, so about gamma * T tokens are green by chance.
-#      Watermarked text has many more. A one-sided z-test measures how unlikely the count is:
-#          z = (|s|_G - gamma * T) / sqrt(T * gamma * (1 - gamma))
-#      z > 4 -> "watermarked" (false-positive rate about 3 in 100,000).
-#
-# Detection needs NO access to the language model or its weights; only the tokenizer and key.
-# Cost: generation adds one hash + one vocabulary shuffle per token (O(|V|)); detection is
-# one hash per token, O(T) (the shuffles are cached per previous-token context).
-# =====================================================================================
+# My notes on how this file works:
+# - WatermarkLogitsProcessor adds the watermark during generation. For every new token it
+#   hashes the previous token(s) into a seed, shuffles the vocab with it, takes the first
+#   gamma*|V| tokens as the green list and adds delta to their logits.
+# - WatermarkDetector checks a text. It rebuilds the green list at every position, counts the
+#   green tokens G and computes z = (G - gamma*T) / sqrt(T*gamma*(1-gamma)). z > 4 means
+#   watermarked. It only needs the tokenizer and the key, not the model.
 
 from __future__ import annotations
 import collections
@@ -74,8 +55,7 @@ class WatermarkBase:
         self.vocab_size = len(vocab)
 
         # Watermark behavior:
-        # gamma: fraction of the vocabulary that is green at each step (paper sweeps 0.1-0.9)
-        # delta: constant added to green-token logits (paper sweeps 0-10; 2.0 is the common default)
+        # gamma = share of the vocab that is green, delta = what gets added to green logits
         self.gamma = gamma
         self.delta = delta
         self.rng = None
@@ -97,13 +77,9 @@ class WatermarkBase:
                 f"seeding_scheme requires at least a {self.context_width} token prefix to seed the RNG."
             )
 
-        # Hash the last `context_width` tokens (h in the paper) together with a secret key.
-        # For LeftHash / "simple_1", h = 1: only the previous token decides the green list,
-        # so the same previous token always gives the same green list. That is what lets the
-        # detector rebuild the green lists later from the text alone.
-        # Project fix: slice from the end explicitly. The original `input_ids[-self.context_width:]`
-        # returns the WHOLE sequence when context_width == 0 (because -0 == 0), which would make
-        # the "unigram" scheme hash the entire text instead of nothing.
+        # hash the last h tokens with the key (h = 1 for the default lefthash).
+        # changed: input_ids[-h:] returns the whole sequence when h = 0 (since -0 == 0),
+        # so slice from the end instead. needed for my unigram scheme.
         prf_key = prf_lookup[self.prf_type](
             input_ids[input_ids.shape[-1] - self.context_width :], salt_key=self.hash_key
         )
@@ -114,9 +90,7 @@ class WatermarkBase:
         """Seed rng based on local context width and use this information to generate ids on the green list."""
         self._seed_rng(input_ids)
 
-        # Seeded random shuffle of the whole vocabulary; the first gamma*|V| ids are green.
-        # This shuffle is the O(|V|) per-token cost of the watermark. Note: |V| is ~50K for
-        # OPT and ~128K for Llama-3, so the green list has ~4x more tokens on Llama-3.
+        # shuffle the vocab with the seed, the first gamma*|V| ids are green (O(|V|) per token)
         greenlist_size = int(self.vocab_size * self.gamma)
         vocab_permutation = torch.randperm(
             self.vocab_size, device=input_ids.device, generator=self.rng
@@ -143,12 +117,8 @@ class WatermarkLogitsProcessor(WatermarkBase, LogitsProcessor):
         if self.store_spike_ents:
             self._init_spike_entropies()
 
-    # Spike entropy (paper, Definition 4.1) measures how "spread out" the model's next-token
-    # distribution is. The watermark can only work when the model has real choices: if one
-    # token has ~100% probability (low entropy, e.g. "United States of ..."), adding delta to
-    # green tokens changes nothing. The paper's guarantee on how many green tokens to expect
-    # grows with spike entropy. Stored per token for analysis (useful for the quantization
-    # experiment: does a quantized model have lower entropy -> weaker watermark?).
+    # spike entropy (paper Def. 4.1): low when the model is almost sure of one token, and then
+    # the watermark can't do much. I use it to compare fp16 vs 8-bit vs 4-bit models.
     def _init_spike_entropies(self):
         alpha = torch.exp(torch.tensor(self.delta)).item()
         gamma = self.gamma
@@ -232,10 +202,8 @@ class WatermarkLogitsProcessor(WatermarkBase, LogitsProcessor):
 
     def __call__(self, input_ids: torch.LongTensor, scores: torch.FloatTensor) -> torch.FloatTensor:
         """Call with previous context as input_ids, and scores for next token."""
-        # Hugging Face calls this once per generated token, between the model's forward pass
-        # (which produces `scores` = logits over the vocabulary) and the sampler. We only change
-        # the logits; the model itself is untouched, which is why the watermark works with
-        # any model (and, in our novelty part, with any quantized model).
+        # called once per generated token with the logits (scores). only the logits change,
+        # the model itself is untouched, so this works the same for quantized models.
 
         # this is lazy to allow us to co-locate on the watermarked model's device
         self.rng = torch.Generator(device=input_ids.device) if self.rng is None else self.rng
@@ -247,10 +215,9 @@ class WatermarkLogitsProcessor(WatermarkBase, LogitsProcessor):
         list_of_greenlist_ids = [None for _ in input_ids]  # Greenlists could differ in length
         for b_idx, input_seq in enumerate(input_ids):
             if self.self_salt:
-                # Project change (Phase 3): use the paper's Algorithm 3 stopping rule ("give up once
-                # the candidate's logit is more than delta below the best one") instead of the
-                # code's default of always testing 41 candidates. Each test is a full shuffle of the
-                # 128k-token Llama-3 vocabulary, so the default made selfhash ~15 min per batch of 8.
+                # changed: use the paper's stopping rule (stop once a candidate is more than delta
+                # below the best logit) instead of always testing 41 candidates, which was too slow
+                # with Llama's 128k vocab.
                 greenlist_ids = self._score_rejection_sampling(
                     input_seq, scores[b_idx], tail_rule="fixed_score"
                 )
@@ -264,9 +231,8 @@ class WatermarkLogitsProcessor(WatermarkBase, LogitsProcessor):
                     self.spike_entropies = [[] for _ in range(input_ids.shape[0])]
                 self.spike_entropies[b_idx].append(self._compute_spike_entropy(scores[b_idx]))
 
-        # "Soft" watermark: add delta to the green logits. After softmax, each green token's
-        # probability is multiplied by e^delta (then renormalized), so green tokens become
-        # more likely but red tokens are still allowed. This keeps text quality acceptable.
+        # soft watermark: +delta on green logits = green weights times e^delta before softmax.
+        # red tokens are still allowed, so the text stays fluent.
         green_tokens_mask = self._calc_greenlist_mask(
             scores=scores, greenlist_token_ids=list_of_greenlist_ids
         )
@@ -367,11 +333,8 @@ class WatermarkDetector(WatermarkBase):
 
     def _compute_z_score(self, observed_count, T):
         # count refers to number of green tokens, T is total number of tokens
-        # Null hypothesis: text written without knowledge of the green lists. Then each token
-        # is green with probability gamma, so the green count is ~Binomial(T, gamma), with
-        # mean gamma*T and variance T*gamma*(1-gamma). z = how many standard deviations the
-        # observed count is above that mean. Example: T=200, gamma=0.25 -> 50 green expected;
-        # 90 green gives z = 40 / 6.12 = 6.5, far above the threshold of 4.
+        # without the watermark each token is green with prob gamma, so G ~ Binomial(T, gamma).
+        # z = how many std devs G is above gamma*T (e.g. T=200, gamma=0.25: 50 expected).
         expected_count = self.gamma
         numer = observed_count - expected_count * T
         denom = sqrt(T * expected_count * (1 - expected_count))
@@ -379,7 +342,7 @@ class WatermarkDetector(WatermarkBase):
         return z
 
     def _compute_p_value(self, z):
-        # one-sided p-value: probability that human text would score this high by chance
+        # one-sided p-value
         p_value = scipy.stats.norm.sf(z)
         return p_value
 
@@ -451,9 +414,8 @@ class WatermarkDetector(WatermarkBase):
         return_z_at_T: bool = True,
         return_p_value: bool = True,
     ):
-        # Detection core: for each (previous token, token) pair, rebuild the green list from the
-        # previous token and check whether the token is in it. Pairs are counted once and the
-        # results reused (cached), so detection is cheap: no model forward passes at all.
+        # rebuild the green list for every (context, token) pair and check the token.
+        # each distinct pair is only hashed once (cached). no model needed here.
         ngram_to_watermark_lookup, frequencies_table = self._score_ngrams_in_passage(input_ids)
         green_token_mask, green_unique, offsets = self._get_green_at_T_booleans(
             input_ids, ngram_to_watermark_lookup

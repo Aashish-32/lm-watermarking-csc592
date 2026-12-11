@@ -1,34 +1,14 @@
 #!/bin/bash
-# Phase 3 (our own change): how wide should the hash context be?
+# Phase 3 (my change): how many previous tokens h should pick the green list?
+# Same setup as Phase 2 (Llama-3.1-8B fp16, gamma 0.25, delta 2). One scheme per task:
+#   0 = unigram (h=0, new)   1 = selfhash (h=4)   2 = re-score Phase 2 counting each n-gram once
+#   3/4/5 = plain window h=4/2/3   6/7 = selfhash h=2/3
+# each task generates text, translates it (FR, DE), scores it twice (normal and counting each
+# n-gram once) and runs the attacker (green_list_recovery.py).
 #
-# The paper (Sec. 5) argues there is a trade-off in h, the number of previous tokens the green
-# list depends on: a small h survives edits better, a large h is harder to reverse-engineer.
-# It never measures this against a translation attack. We do, with three schemes:
-#   h = 0  unigram   our addition to the code: one fixed green list (alternative_prf_schemes.py)
-#   h = 1  lefthash  the paper's default (Phase 2 already generated this text)
-#   h = 4  additive  the paper's "naive" wider window (Sec. 5 warns about attack amplification)
-#   h = 4  selfhash  the paper's Algorithm 3 ("robust private watermark"); very slow to generate
-#                    with this code (every candidate token is re-hashed), so it runs with a smaller N
-#   h = 2, 3         the same two rules with a narrower window, to look for a sweet spot
-#                    between h = 1 and h = 4 (plain: tasks 4, 5; self-hash: tasks 6, 7)
-# Everything else is the Phase 2 setup: Llama-3.1-8B fp16, gamma 0.25, delta 2, T = 200,
-# C4 news prompts, round-trip translation EN->FR->EN and EN->DE->EN.
-#
-# Detection is run twice: the paper's default (count every token) and "uniq"
-# (--ignore_repeated_ngrams=True, each distinct n-gram counted once). Unigram needs "uniq":
-# with one fixed list, a common word like "the" is green or red in every position, so counting
-# repeats would break the z-test even on human text.
-#
-# Array task 0 = unigram, 1 = selfhash, 3 = additive h=4, 4/5 = additive h=2/3,
-#            6/7 = selfhash h=2/3 (generate + attack + evaluate),
-#            2 = re-score all 6 Phase 2 runs with "uniq" detection (no new generation).
-# Every task also runs unity/green_list_recovery.py, the security test.
-#
-#   sbatch --array=0,2,3 unity/phase3_context.sbatch        (from the repo root)
-#   sbatch --array=1 --export=ALL,N=60 unity/phase3_context.sbatch   (selfhash, smaller)
-#   sbatch --array=4,5 unity/phase3_context.sbatch; sbatch --array=6,7 --export=ALL,N=60 ...
-#   sbatch --export=ALL,N=8 --array=0-1 -t 01:00:00 unity/phase3_context.sbatch   (quick test)
-# Results: /work/pi_csc592_uri_edu/$USER/runs/phase3/
+#   sbatch --array=0,2,3,4,5 unity/phase3_context.sbatch
+#   sbatch --array=1,6,7 --export=ALL,N=60 unity/phase3_context.sbatch   (selfhash is slow)
+# results go to /work/pi_csc592_uri_edu/$USER/runs/phase3/
 
 #SBATCH --job-name=wm-context
 #SBATCH -p uri-gpu,gpu-highvram

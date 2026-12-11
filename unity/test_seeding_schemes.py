@@ -1,13 +1,7 @@
-"""Sanity checks for the seeding schemes used in Phase 3 (run on CPU, needs only a tokenizer).
+"""Quick checks for the seeding schemes (lefthash, selfhash, unigram): z ~ 0 on random tokens,
+high z on all-green tokens, unigram ignores context, lefthash unchanged by my slicing fix.
 
     python unity/test_seeding_schemes.py [--model meta-llama/Meta-Llama-3.1-8B]
-
-Checks, for lefthash (h=1, the paper's default), selfhash (h=4, the paper's Algorithm 3) and our
-new unigram scheme (h=0):
-  1. the detector gives z ~ 0 on random token sequences (no watermark),
-  2. the detector gives a high z on a sequence built only from green tokens,
-  3. for unigram, the green list is the same whatever the previous tokens are,
-  4. for lefthash, the new slicing gives exactly the same green list as the original code.
 """
 import argparse
 import os

@@ -19,16 +19,15 @@ import numpy as np
 
 from transformers import AutoTokenizer, AutoModelForCausalLM, LlamaTokenizer
 from utils.generation import tokenize_and_truncate, collate_batch
-# Phase 2 (Llama-3.1): pick the right tokenizer instead of assuming every "llama" is Llama-1/2
+# changed: Llama-3 needs a different tokenizer than Llama-1/2
 from utils.generation import is_legacy_llama, load_causal_lm_tokenizer
 from metrics.repetition_diversity import (
     measure_repetition_and_diversity,
     dummy_rep_div_result,
 )
 from metrics.p_sp import evaluate_p_sp
-# detect_retrieval is imported inside compute_detect_retrieval() instead of here: its `retriv`
-# dependency needs the system hunspell library, which Unity doesn't have, and the retrieval
-# baseline is optional. A top-level import would crash every evaluation run.
+# changed: detect_retrieval is imported inside compute_detect_retrieval() because its retriv
+# dependency doesn't install on Unity, and that metric is optional
 from metrics.coherence import get_coherence_score
 from metrics.mauve import get_mauve_score
 from utils.hypothesis_testing import (
@@ -436,8 +435,7 @@ def get_unpool_fn(model_name):
     if "opt" in model_name:
         return UNPOOL_FN_TABLE["opt"]
     elif "llama" in model_name.lower() or "qwen" in model_name.lower():
-        # Phase 2: the per-example ("unpooled") loss above only uses logits, labels and
-        # config.vocab_size, so it is model-agnostic and works for a Llama or Qwen oracle as well.
+        # the per-example loss only uses the logits, so the OPT version works for Llama/Qwen too
         return UNPOOL_FN_TABLE["opt"]
     else:
         raise NotImplementedError(f"unpooling function not implemented for {model_name}")
@@ -673,7 +671,7 @@ def compute_coherence(dataset):
 
 
 def compute_detect_retrieval(dataset, args=None):
-    from metrics.detect_retrieval import detect_retrieval  # lazy import, see note at top of file
+    from metrics.detect_retrieval import detect_retrieval  # see note at the top
 
     # if we don't have the attacked column,
     # then mock it using the w_wm_output, just means the two score cols will be the same
@@ -730,7 +728,7 @@ def scheme_hparam_extractor(x):
     is_ff = "ff" in x
     is_simple_1 = ("simple_1" in x) or ("lefthash" in x)
     is_algorithm_3 = ("algorithm-3" in x) or ("selfhash" in x)
-    is_unigram = x == "unigram"  # project addition (Phase 3), see alternative_prf_schemes.py
+    is_unigram = x == "unigram"  # my unigram scheme (h = 0)
     if is_unigram:
         return {"prf_type": "fixed", "anchored": False, "context_width": 0, "self_salt": False}
     is_anchored = "anchored" in x
