@@ -381,7 +381,7 @@ rows per scheme.
      window (10.1 → 2.9). The n-gram model predicts only 2.2–2.3 for it: because selfhash takes the
      *minimum* hash over the window, a 5-gram does not have to survive whole for its green list to
      stay the same.
-   - Its security is the same as the naive window: the attacker finds almost no green tokens
+   - Its security matches the naive window: the attacker (trained on 160 texts, not 250) finds almost no green tokens
      (21k distinct keys, recall < 0.1%).
    - Its clean z (7.0) and TPR (0.91) are lower, and its PPL is *below* unwatermarked text. The
      paper's stopping rule takes the first green token among the top-ranked candidates, so generation
