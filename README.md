@@ -343,7 +343,7 @@ rows per scheme.
 | 0 | `unigram` (new) | 10.17 | 0.991 | 0.006 | 4.12 → **5.11** | **7.88 / 7.55** | **0.944 / 0.942** | 0.991 / 0.988 | 84% | **78%** (94%) |
 | 1 | `lefthash` (paper default, Phase 2) | 10.83 | 0.988 | 0.000 | 4.13 → 5.30 | 5.82 / 5.93 | 0.841 / 0.853 | 0.994 / 0.989 | 61% | 31% (88%) |
 | 4 | `ff-additive_prf-4` (paper's "naive" window) | 10.05 | 0.991 | 0.000 | 4.19 → 5.66 | **2.82 / 2.87** | **0.179 / 0.213** | 0.946 / 0.952 | 30% | **≈ 0%** |
-| 4 | `selfhash` (paper's Algorithm 3, N = 60) | *running* | | | | | | | | |
+| 4 | `selfhash` (paper's Algorithm 3, 67 rows) | 7.00 | 0.910 | 0.000 | 4.30 → 3.75 | **3.31 / 3.36** | 0.343 / 0.343 | 0.945 / 0.945 | 31% | ≈ 0% |
 
 1. **The paper's trade-off is real and large under translation.**
    - h = 0 keeps 94% detection after a round trip.
@@ -375,6 +375,19 @@ rows per scheme.
      after translation, TPR 0.60–0.64.
    - This is why the authors chose h ≥ 1.
 5. **h = 0 had the lowest perplexity cost** (5.11 vs 5.30 for h = 1 and 5.66 for h = 4, same oracle).
+6. **Algorithm 3 (selfhash) softens the amplification, but does not remove it.** Small run (67 rows),
+   so read it as a trend.
+   - It keeps 47% of its clean z after translation (7.0 → 3.3), against 28% for the naive h = 4
+     window (10.1 → 2.9). The n-gram model predicts only 2.2–2.3 for it: because selfhash takes the
+     *minimum* hash over the window, a 5-gram does not have to survive whole for its green list to
+     stay the same.
+   - Its security is the same as the naive window: the attacker finds almost no green tokens
+     (21k distinct keys, recall < 0.1%).
+   - Its clean z (7.0) and TPR (0.91) are lower, and its PPL is *below* unwatermarked text. The
+     paper's stopping rule takes the first green token among the top-ranked candidates, so generation
+     leans toward the most likely token (close to greedy) and pushes fewer green tokens in.
+   - It costs a lot of time with this code: about 7 hours of generation for 67 rows, against about
+     1 hour for 340 rows with the naive window.
 
 **(b) Repeat-aware detection removes the German looping artifact.** We re-scored all six Phase 2
 runs, counting each word pair once (`_uniq` rows in
@@ -389,7 +402,8 @@ runs, counting each word pair once (`_uniq` rows in
 **Takeaway.** No single h wins. h = 1, the paper's choice, sits in the middle: decent robustness
 to translation and not trivially learnable. If translation-style attacks matter more than
 reverse-engineering, a smaller context helps. If secrecy matters, the window must grow, and then
-the paper's Algorithm 3 (selfhash) is needed to avoid amplification.
+the paper's Algorithm 3 (selfhash) helps: same security as the naive h = 4 window, with about 1.7x
+more of the signal left after translation, but at a large generation-time cost.
 
 ## 7. Changes from the original code
 

@@ -1,38 +1,50 @@
 {
- "recovery_additive4": {
-  "seeding_scheme": "ff-additive_prf-4-False-15485863",
-  "context_width": 4,
-  "train_texts": 250,
-  "test_texts": 558,
-  "test_tokens": 85930,
-  "distinct_keys_seen": 38701,
-  "share_of_test_tokens_seen_enough": 0.0001861980681950425,
-  "green_share_in_test": 0.5631211451181194,
-  "attacker_recall_of_green": 0.00022732439190725165,
-  "attacker_precision": 0.6875
- },
- "recovery_lefthash": {
-  "seeding_scheme": "lefthash",
-  "context_width": 1,
-  "train_texts": 250,
-  "test_texts": 454,
-  "test_tokens": 74348,
-  "distinct_keys_seen": 25892,
-  "share_of_test_tokens_seen_enough": 0.2725560875880992,
-  "green_share_in_test": 0.5842658847581643,
-  "attacker_recall_of_green": 0.3110108427910403,
-  "attacker_precision": 0.8778997985574112
- },
- "recovery_unigram": {
-  "seeding_scheme": "unigram",
-  "context_width": 0,
-  "train_texts": 250,
-  "test_texts": 473,
-  "test_tokens": 81051,
-  "distinct_keys_seen": 7176,
-  "share_of_test_tokens_seen_enough": 0.7700583583176025,
-  "green_share_in_test": 0.5595982776276666,
-  "attacker_recall_of_green": 0.7811976364758797,
-  "attacker_precision": 0.9440728997362181
- }
+  "recovery_additive4": {
+    "seeding_scheme": "ff-additive_prf-4-False-15485863",
+    "context_width": 4,
+    "train_texts": 250,
+    "test_texts": 558,
+    "test_tokens": 85930,
+    "distinct_keys_seen": 38701,
+    "share_of_test_tokens_seen_enough": 0.0001861980681950425,
+    "green_share_in_test": 0.5631211451181194,
+    "attacker_recall_of_green": 0.00022732439190725165,
+    "attacker_precision": 0.6875
+  },
+  "recovery_lefthash": {
+    "seeding_scheme": "lefthash",
+    "context_width": 1,
+    "train_texts": 250,
+    "test_texts": 454,
+    "test_tokens": 74348,
+    "distinct_keys_seen": 25892,
+    "share_of_test_tokens_seen_enough": 0.2725560875880992,
+    "green_share_in_test": 0.5842658847581643,
+    "attacker_recall_of_green": 0.3110108427910403,
+    "attacker_precision": 0.8778997985574112
+  },
+  "recovery_unigram": {
+    "seeding_scheme": "unigram",
+    "context_width": 0,
+    "train_texts": 250,
+    "test_texts": 473,
+    "test_tokens": 81051,
+    "distinct_keys_seen": 7176,
+    "share_of_test_tokens_seen_enough": 0.7700583583176025,
+    "green_share_in_test": 0.5595982776276666,
+    "attacker_recall_of_green": 0.7811976364758797,
+    "attacker_precision": 0.9440728997362181
+  },
+  "recovery_selfhash": {
+    "seeding_scheme": "selfhash",
+    "context_width": 4,
+    "train_texts": 160,
+    "test_texts": 32,
+    "test_tokens": 4772,
+    "distinct_keys_seen": 20831,
+    "share_of_test_tokens_seen_enough": 0.0010477787091366304,
+    "green_share_in_test": 0.46186085498742663,
+    "attacker_recall_of_green": 0.00045372050816696913,
+    "attacker_precision": 0.2
+  }
 }
