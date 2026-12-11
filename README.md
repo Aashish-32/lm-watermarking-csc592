@@ -277,4 +277,4 @@ complexity and runtimes are in [`docs/RUNTIME_AND_COMPLEXITY.md`](docs/RUNTIME_A
 
 # Contact
 
-For questions, contact Aashish Pant at aashish.pant@uri.edu.
+For questions, contact me at aashish.pant@uri.edu.
