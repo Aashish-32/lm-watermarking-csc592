@@ -1,4 +1,28 @@
 {
+  "recovery_additive2": {
+    "seeding_scheme": "ff-additive_prf-2-False-15485863",
+    "context_width": 2,
+    "train_texts": 250,
+    "test_texts": 566,
+    "test_tokens": 86245,
+    "distinct_keys_seen": 35626,
+    "share_of_test_tokens_seen_enough": 0.030668444547510002,
+    "green_share_in_test": 0.5610296249057917,
+    "attacker_recall_of_green": 0.029802008845533832,
+    "attacker_precision": 0.7319796954314721
+  },
+  "recovery_additive3": {
+    "seeding_scheme": "ff-additive_prf-3-False-15485863",
+    "context_width": 3,
+    "train_texts": 250,
+    "test_texts": 595,
+    "test_tokens": 90996,
+    "distinct_keys_seen": 37995,
+    "share_of_test_tokens_seen_enough": 0.002241856784913623,
+    "green_share_in_test": 0.5594201942942547,
+    "attacker_recall_of_green": 0.0022198212356350066,
+    "attacker_precision": 0.6807228915662651
+  },
   "recovery_additive4": {
     "seeding_scheme": "ff-additive_prf-4-False-15485863",
     "context_width": 4,
@@ -23,18 +47,6 @@
     "attacker_recall_of_green": 0.3110108427910403,
     "attacker_precision": 0.8778997985574112
   },
-  "recovery_unigram": {
-    "seeding_scheme": "unigram",
-    "context_width": 0,
-    "train_texts": 250,
-    "test_texts": 473,
-    "test_tokens": 81051,
-    "distinct_keys_seen": 7176,
-    "share_of_test_tokens_seen_enough": 0.7700583583176025,
-    "green_share_in_test": 0.5595982776276666,
-    "attacker_recall_of_green": 0.7811976364758797,
-    "attacker_precision": 0.9440728997362181
-  },
   "recovery_selfhash": {
     "seeding_scheme": "selfhash",
     "context_width": 4,
@@ -46,5 +58,41 @@
     "green_share_in_test": 0.46186085498742663,
     "attacker_recall_of_green": 0.00045372050816696913,
     "attacker_precision": 0.2
+  },
+  "recovery_selfhash2": {
+    "seeding_scheme": "ff-anchored_minhash_prf-2-True-15485863",
+    "context_width": 2,
+    "train_texts": 149,
+    "test_texts": 30,
+    "test_tokens": 4444,
+    "distinct_keys_seen": 18531,
+    "share_of_test_tokens_seen_enough": 0.029027902790279028,
+    "green_share_in_test": 0.43339333933393337,
+    "attacker_recall_of_green": 0.03894080996884735,
+    "attacker_precision": 0.6880733944954128
+  },
+  "recovery_selfhash3": {
+    "seeding_scheme": "ff-anchored_minhash_prf-3-True-15485863",
+    "context_width": 3,
+    "train_texts": 149,
+    "test_texts": 30,
+    "test_tokens": 5194,
+    "distinct_keys_seen": 19661,
+    "share_of_test_tokens_seen_enough": 0.0023103581055063534,
+    "green_share_in_test": 0.46303427031189837,
+    "attacker_recall_of_green": 0.0016632016632016633,
+    "attacker_precision": 0.5714285714285714
+  },
+  "recovery_unigram": {
+    "seeding_scheme": "unigram",
+    "context_width": 0,
+    "train_texts": 250,
+    "test_texts": 473,
+    "test_tokens": 81051,
+    "distinct_keys_seen": 7176,
+    "share_of_test_tokens_seen_enough": 0.7700583583176025,
+    "green_share_in_test": 0.5595982776276666,
+    "attacker_recall_of_green": 0.7811976364758797,
+    "attacker_precision": 0.9440728997362181
   }
 }

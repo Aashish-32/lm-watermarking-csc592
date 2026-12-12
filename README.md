@@ -227,22 +227,32 @@ What I changed in the code:
 |---|---|---|---|---|---|
 | h = 0, `unigram` (new) | 94.4% / 94.2% | 10.17 → 7.7 | 78% | 0.6% | 84% |
 | h = 1, `lefthash` (paper) | 84.1% / 85.3% | 10.83 → 5.9 | 31% | 0.0% | 61% |
+| h = 2, plain window | 57.6% / 53.0% | 10.02 → 4.2 | 3% | 0.3% | 47% |
+| h = 3, plain window | 36.9% / 34.7% | 10.09 → 3.4 | 0.2% | 0.0% | 38% |
 | h = 4, plain window | 17.9% / 21.3% | 10.05 → 2.9 | ≈ 0% | 0.0% | 30% |
-| h = 4, `selfhash` (67 texts) | 34.3% / 34.3% | 7.00 → 3.3 | ≈ 0% | 0.0% | 31% |
-
-The h = 2 and h = 3 runs (plain and self-hash) are running and will be added here.
+| h = 2, self-hash (73 texts) | 43.8% / 42.5% | 7.13 → 4.0 | 4% | 0.0% | 49% |
+| h = 3, self-hash (79 texts) | 32.9% / 38.0% | 6.77 → 3.6 | 0.2% | 0.0% | 39% |
+| h = 4, self-hash (67 texts) | 34.3% / 34.3% | 7.00 → 3.3 | ≈ 0% | 0.0% | 31% |
 
 What I found:
 - The trade-off the paper describes is real. A small h survives translation (h = 0: 94%) but the
   green list can be learned by simple counting (78% found). A large h is secret (≈ 0% found) but
   fragile (20%), because one changed word spoils h + 1 green lists.
-- z after translation ≈ z before × share of (h+1)-grams that survive: predicted 8.6 / 6.5 / 3.1,
-  measured 7.7 / 5.9 / 2.9.
+- Robustness drops fast past h = 1: 85% caught at h = 1, 55% at h = 2, 36% at h = 3, 20% at h = 4.
+  h = 2 is the closest thing to a sweet spot: the attacker finds only 3% of the green tokens and
+  about half the texts are still caught.
+- z after translation ≈ z before × share of (h+1)-grams that survive: predicted 8.6 / 6.5 / 4.7 /
+  3.8 / 3.1 for h = 0 to 4, measured 7.7 / 5.9 / 4.2 / 3.4 / 2.9.
 - h = 0 breaks the z-test a little: common words are green (or red) everywhere, so tokens aren't
   independent and 2 of 342 clean texts were flagged. Counting each token once fixes that but makes
   the watermark weaker (clean z 5.9).
-- Self-hash keeps the secrecy of h = 4 and is more robust than the plain window (34% vs 20%),
-  because each token depends on only one earlier token. It's slow with this code, so only 67 texts.
+- Self-hash starts with a weaker watermark (clean z about 7 instead of 10, since its generation
+  rule stays close to the model's top choice) but keeps more of it after translation, because each
+  token depends on only one earlier token. So it only pays off for a wide window: better than the
+  plain window at h = 4 (34% vs 20%), the same at h = 3, worse at h = 2 (43% vs 55%). It's slow with
+  this code, so only 67–79 texts each.
+- My takeaway: h = 1 is the best balance. h = 2 is a reasonable choice if keeping the green list
+  secret matters more than surviving paraphrase. Beyond that, robustness drops fast.
 - Counting each n-gram once on all Phase 2 runs: clean z goes from about 10.8 to 9.3, false alarms
   stay at 0, and the Qwen/German artifact goes away.
 
