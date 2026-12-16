@@ -151,101 +151,29 @@ The attacker results are written to `runs/phase3/recovery_<scheme>.json`.
 
 # Results
 
-The tables are also saved in [`results/`](results/). "Caught" means z > 4; false alarms are
-unwatermarked texts with z > 4.
+The full tables are in [`results/`](results/). "Caught" means z > 4.
 
-## Phase 1: reproduction (OPT-1.3B, about 530 texts per row)
-
-| γ | δ | mean z | Caught | False alarms | AUC | Perplexity no WM → WM | Paper: caught / PPL |
-|---|---|---|---|---|---|---|---|
-| 0.25 | 1 | 4.71 | 67.0% | 0.2% | 0.990 | 5.07 → 5.48 | 72.9% / 5.5 |
-| 0.25 | 2 | 10.40 | 98.7% | 0.0% | 0.997 | 5.20 → 6.57 | 99.4% / 6.6 |
-| 0.25 | 5 | 20.57 | 99.8% | 0.2% | 1.000 | 5.18 → 12.15 | 100% / 10.7 |
-| 0.25 | 10 | 23.95 | 99.8% | 0.2% | 0.999 | 4.97 → 18.78 | – / 12.4 |
-| 0.5 | 1 | 4.41 | 63.6% | 0.2% | 0.990 | 5.17 → 5.54 | 76.7% / 5.4 |
-| 0.5 | 2 | 7.97 | 97.9% | 0.4% | 0.999 | 5.07 → 6.33 | 98.4% / 6.2 |
-| 0.5 | 5 | 12.37 | 100% | 0.0% | 1.000 | 5.14 → 9.17 | 99.6% / 9.1 |
-| 0.5 | 10 | 13.97 | 100% | 0.0% | 1.000 | 5.13 → 11.45 | – / 11.6 |
-
-Same trends as the paper: a bigger δ gives a stronger watermark but worse text, and false alarms
-stay near zero. At δ = 2 and 5 I'm within about a point of the paper. At δ = 1 I catch fewer,
-because the mean z (about 4.5) sits right on the threshold. Human text has perplexity about 10.8.
-
-## Phase 2: quantization and translation (about 340 texts per row)
-
-Quantization, clean text:
-
-| Model | Precision | mean z | Caught | False alarms | Perplexity no WM → WM | Spike entropy |
-|---|---|---|---|---|---|---|
-| Llama-3.1-8B | fp16 | 10.83 | 98.8% | 0.0% | 4.14 → 5.30 | 0.679 |
-| Llama-3.1-8B | 8-bit | 10.78 | 99.7% | 0.3% | 4.25 → 5.37 | 0.680 |
-| Llama-3.1-8B | 4-bit | 10.83 | 98.5% | 0.0% | 4.55 → 5.66 | 0.684 |
-| Qwen3-8B | fp16 | 10.75 | 99.1% | 0.0% | 4.47 → 5.43 | 0.684 |
-| Qwen3-8B | 8-bit | 11.08 | 98.5% | 0.3% | 4.49 → 5.63 | 0.686 |
-| Qwen3-8B | 4-bit | 10.93 | 99.4% | 0.3% | 4.78 → 6.17 | 0.690 |
-
-Round-trip translation (Llama-3.1-8B):
-
-| Precision | Via | mean z after | Caught after | AUC after | Word pairs kept |
-|---|---|---|---|---|---|
-| fp16 | French | 5.82 | 84.1% | 0.994 | 59% |
-| fp16 | German | 5.93 | 85.3% | 0.989 | 60% |
-| 8-bit | French | 5.89 | 84.6% | 0.989 | 59% |
-| 8-bit | German | 5.97 | 87.2% | 0.994 | 60% |
-| 4-bit | French | 6.07 | 86.1% | 0.987 | 59% |
-| 4-bit | German | 5.99 | 86.6% | 0.993 | 59% |
-
-What I found:
-- Quantization doesn't weaken the watermark. z, catch rate and false alarms are the same at every
-  precision, for both models. Spike entropy (what the paper ties watermark strength to) barely
-  moves, and the watermark acts on the logits after the model anyway. Fewer bits only cost text
-  quality (perplexity 4.14 → 4.55 for Llama).
-- Translation cuts z about in half (10.8 → 6) but doesn't remove the watermark: 84–87% are still
-  caught and AUC stays about 0.99. Only about 60% of word pairs survive, which predicts z ≈ 6.5.
-- Qwen gave the same picture. Its German z after translation looked higher (7.2), but that was the
-  translator getting stuck repeating phrases in 19% of texts. Counting each word pair once
-  (`--ignore_repeated_ngrams=True`) brings it down to 5.0, the same as French.
-- Perplexity is scored by each model's own fp16 version, so compare it within a model.
-
-## Phase 3: context width h (Llama-3.1-8B fp16)
-
-What I added: a new `unigram` option (h = 0, one fixed green list),
-`unity/green_list_recovery.py` (an attacker that counts which tokens are over-used in 250
-watermarked texts and guesses they are green) and `unity/ngram_survival.py` (how many word runs
-survive translation).
-
-| Green list from | Caught after translation (FR / DE) | z clean → translated | Attacker finds green tokens | False alarms |
-|---|---|---|---|---|
-| h = 0, `unigram` (new) | 94.4% / 94.2% | 10.17 → 7.7 | 78% | 0.6% |
-| h = 1, `lefthash` (paper) | 84.1% / 85.3% | 10.83 → 5.9 | 31% | 0.0% |
-| h = 2, plain window | 57.6% / 53.0% | 10.02 → 4.2 | 3% | 0.3% |
-| h = 3, plain window | 36.9% / 34.7% | 10.09 → 3.4 | 0.2% | 0.0% |
-| h = 4, plain window | 17.9% / 21.3% | 10.05 → 2.9 | ≈ 0% | 0.0% |
-| h = 2, self-hash (73 texts) | 43.8% / 42.5% | 7.13 → 4.0 | 4% | 0.0% |
-| h = 3, self-hash (79 texts) | 32.9% / 38.0% | 6.77 → 3.6 | 0.2% | 0.0% |
-| h = 4, self-hash (67 texts) | 34.3% / 34.3% | 7.00 → 3.3 | ≈ 0% | 0.0% |
-
-What I found:
-- The trade-off the paper describes is real. A small h survives translation (h = 0: 94%) but the
-  green list can be learned by simple counting (78% found). A large h is secret (≈ 0% found) but
-  fragile (20%), because one changed word spoils h + 1 green lists.
-- Robustness drops fast after h = 1. Self-hash only helps at h = 4 (34% vs 20%).
-- My takeaway: h = 1 is the best balance. h = 2 is reasonable if keeping the green list secret
-  matters more than surviving paraphrase.
+- **Phase 1 (reproduction):** same trends as the paper. At δ = 2, γ = 0.25 I catch 98.7% of
+  watermarked texts (paper: 99.4%) with no false alarms, and perplexity goes from 5.2 to 6.6
+  (paper: 6.6).
+- **Phase 2 (quantization and translation):** 8-bit and 4-bit don't weaken the watermark on
+  Llama-3.1 or Qwen3 (z about 10.8 and 98.5-99.7% caught at every precision). Round-trip
+  translation lowers z to about 6, but about 85% are still caught.
+- **Phase 3 (context width h):** h = 0 survives translation best (94% caught) but an attacker can
+  learn 78% of its green list. h = 4 keeps the list secret but only 20% are caught. h = 1, the
+  paper's choice, is the best balance.
 
 # Changes From the Original Code
 
-| File | Change | Why |
-|---|---|---|
-| `utils/generation.py` | `--quantization` option, Llama-3 / Qwen tokenizers, pass the attention mask | 8/4-bit models; the code treated every "llama" as Llama-1/2; without the mask Llama-3 read its EOS padding as text |
-| `generation_pipeline.py` | `--quantization`, `--max_input_len` | Phase 2; Llama-3.1 accepts 131k tokens, so long articles ran out of memory |
-| `utils/evaluation.py` | Llama-3 / Qwen tokenizers, lazy `detect_retrieval` import, `unigram` scheme | Phase 2 and 3; `retriv` doesn't install on Unity |
-| `alternative_prf_schemes.py` | `unigram` scheme and `fixed_prf` | Phase 3 |
-| `watermark_processor.py` | comments, slicing fix for h = 0, self-hash stopping rule | explain the method; Phase 3 |
-| `requirements-pinned.txt` | new | exact versions of all packages |
-| `unity/` | new | Slurm job scripts, translation attack, attacker, summaries |
+All under `watermark_reliability_release/`:
 
-(All paths except `requirements-pinned.txt` and `unity/` are under `watermark_reliability_release/`.)
+- `utils/generation.py`, `generation_pipeline.py`: 8-bit/4-bit option, Llama-3 and Qwen tokenizers,
+  pass the attention mask, limit long prompts.
+- `utils/evaluation.py`: Llama-3 and Qwen tokenizers, `unigram` scheme.
+- `alternative_prf_schemes.py`, `watermark_processor.py`: new `unigram` option (h = 0) and comments.
+
+New: `requirements-pinned.txt` (exact package versions) and `unity/` (job scripts, translation
+attack, attacker, summaries).
 
 # Citation
 
