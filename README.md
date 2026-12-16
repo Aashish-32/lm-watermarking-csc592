@@ -102,12 +102,9 @@ Dataset: C4 `realnewslike` (`allenai/c4`), also downloaded automatically.
 
 # System Requirements
 
-- Tested on the Unity HPC cluster (Linux, Slurm). The job scripts in `unity/` are written for Unity;
-  on another machine, run the `python` commands inside them directly.
-- Phase 1 (OPT-1.3B): any NVIDIA GPU with 16 GB or more.
-- Phases 2 and 3 (8B models at fp16): about 40 GB of GPU memory. I used 48 GB and 80 GB cards
-  (L40S, A100, H100).
-- Disk for the model weights: the 8B models are about 16 GB each.
+- Linux with an NVIDIA GPU. I ran everything on URI's Unity cluster.
+- Phase 1: 16 GB GPU. Phases 2 and 3: about 40 GB (I used A100, H100 and L40S).
+- About 16 GB of disk for each 8B model.
 
 # Running the Experiments
 
