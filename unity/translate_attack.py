@@ -12,7 +12,7 @@ import time
 import torch
 from transformers import AutoTokenizer, MarianMTModel, MarianTokenizer
 
-# public OPUS-MT models, no token needed
+# public OPUS-MT models, no token needed. I only used fr and de in my runs
 TRANSLATORS = {
     "fr": ("Helsinki-NLP/opus-mt-en-fr", "Helsinki-NLP/opus-mt-fr-en"),
     "de": ("Helsinki-NLP/opus-mt-en-de", "Helsinki-NLP/opus-mt-de-en"),
